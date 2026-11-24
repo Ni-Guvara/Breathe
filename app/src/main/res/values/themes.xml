@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Opal" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/opal_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- No enter/exit animation: the pause screen must feel like a cut, not a transition. -->
+    <style name="Animation.Opal.None" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@null</item>
+        <item name="android:activityOpenExitAnimation">@null</item>
+        <item name="android:activityCloseEnterAnimation">@null</item>
+        <item name="android:activityCloseExitAnimation">@null</item>
+    </style>
+
+    <style name="Theme.Opal.Intervention" parent="Theme.Opal">
+        <item name="android:windowBackground">@color/opal_bg</item>
+        <!-- Android 12+ splash: keep it our solid colour instead of MIUI's blurred app snapshot -->
+        <item name="android:windowSplashScreenBackground">@color/opal_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@style/Animation.Opal.None</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
