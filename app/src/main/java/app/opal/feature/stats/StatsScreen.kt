@@ -1,6 +1,8 @@
 package app.opal.feature.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +51,13 @@ import app.opal.core.design.clickableNoRipple
 import app.opal.core.design.opalEnter
 import app.opal.core.model.AnalyticsSnapshot
 import app.opal.feature.home.formatDuration
+import app.opal.core.model.aggregateUsage
+import app.opal.core.design.rememberUsageDate
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.YearMonth
 import kotlin.math.roundToInt
 
 private val periods = listOf(7 to "周", 30 to "月", 365 to "年")
@@ -57,9 +66,24 @@ private val periods = listOf(7 to "周", 30 to "月", 365 to "年")
 fun StatsScreen(onShare: () -> Unit = {}) {
     val state by AppGraph.repository.state.collectAsState()
     var days by remember { mutableIntStateOf(7) }
-    val snapshot = remember(days, state.attempts.size) {
-        AppGraph.repository.analytics(days)
+    val (today, zone) = rememberUsageDate()
+    val attempts = state.attempts
+    val result by key(days) {
+        produceState<AnalyticsSnapshot?>(null, attempts, today, zone) {
+            value = withContext(Dispatchers.Default) { aggregateUsage(attempts, days, zone, today) }
+        }
     }
+    val empty = remember(days, today, zone) { aggregateUsage(emptyList(), days, zone, today) }
+    val snapshot = result ?: empty
+    val trend = remember(snapshot.daily, days) {
+        if (days <= 30) snapshot.daily.map { it.date.let { date -> "${date.monthValue}/${date.dayOfMonth}" } to it.screenMs }
+        else snapshot.daily.groupBy { YearMonth.from(it.date) }.map { (month, points) ->
+            "${month.monthValue}月" to points.sumOf { it.screenMs }
+        }
+    }
+
+    var selectedTrendIndex by remember(days) { mutableIntStateOf(-1) }
+    val selectedTrend = trend.getOrNull(selectedTrendIndex) ?: trend.lastOrNull()
 
     OpalBackground {
         Column(
@@ -100,7 +124,7 @@ fun StatsScreen(onShare: () -> Unit = {}) {
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "估算：放弃的暂停 × 平均停留",
+                    "根据主动放弃次数估算",
                     color = OpalColors.Quiet,
                     fontSize = 11.sp
                 )
@@ -118,7 +142,7 @@ fun StatsScreen(onShare: () -> Unit = {}) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "平均每天 ${formatDuration(snapshot.totals.screenMs / days.coerceAtLeast(1))}，" +
-                        "其中 ${(snapshot.impulseRate * 100).roundToInt()}% 是无目的点开。",
+                        "快速或非返回桌面的离开占 ${(snapshot.impulseRate * 100).roundToInt()}%。",
                     color = OpalColors.Muted,
                     fontSize = 12.sp,
                     lineHeight = 19.sp
@@ -129,11 +153,15 @@ fun StatsScreen(onShare: () -> Unit = {}) {
             OpalSectionHeader(title = "趋势", trailing = periodLabel(days))
             Spacer(Modifier.height(4.dp))
             OpalCard {
-                TrendBars(snapshot = snapshot, days = days)
+                selectedTrend?.let { (label, duration) ->
+                    Text("$label · ${formatDuration(duration)}", color = OpalColors.Text, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
+                TrendBars(trend.map { it.second }, selectedTrendIndex) { selectedTrendIndex = it }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    trendLabels(days).forEach {
-                        Text(it, color = OpalColors.Quiet, fontSize = 10.sp)
+                    trend.filterIndexed { index, _ -> trend.size <= 7 || index == trend.lastIndex || index % (if (days == 30) 8 else 3) == 0 }.forEach {
+                        Text(it.first, color = OpalColors.Quiet, fontSize = 10.sp)
                     }
                 }
             }
@@ -220,7 +248,7 @@ fun StatsScreen(onShare: () -> Unit = {}) {
                                 ) {
                                     Box(
                                         Modifier
-                                            .fillMaxWidth((app.screenMs / max.toFloat()).coerceIn(0.04f, 1f))
+                                            .fillMaxWidth((app.screenMs / max.toFloat()).coerceIn(0f, 1f))
                                             .height(3.dp)
                                             .background(OpalColors.Accent)
                                     )
@@ -279,17 +307,15 @@ private fun MetricCell(label: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun TrendBars(snapshot: AnalyticsSnapshot, days: Int) {
-    val values: List<Long>
-    if (days <= 30) {
-        values = snapshot.daily.map { it.screenMs }
-    } else {
-        // 12 monthly buckets
-        val monthly = LongArray(12)
-        snapshot.daily.forEach { monthly[it.date.monthValue - 1] += it.screenMs }
-        values = monthly.toList()
-    }
-    Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+private fun TrendBars(values: List<Long>, selected: Int, onSelect: (Int) -> Unit) {
+    val count = values.size
+    Canvas(Modifier.fillMaxWidth().height(150.dp).pointerInput(count, onSelect) {
+        detectTapGestures { tap ->
+            if (count > 0 && size.width > 0) {
+                onSelect((tap.x / size.width * count).toInt().coerceIn(0, count - 1))
+            }
+        }
+    }) {
         val count = values.size.coerceAtLeast(1)
         val gap = if (count > 20) 2.dp.toPx() else 8.dp.toPx()
         val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
@@ -301,7 +327,11 @@ private fun TrendBars(snapshot: AnalyticsSnapshot, days: Int) {
                 topLeft = Offset(index * (barWidth + gap), size.height - h),
                 size = Size(barWidth, h),
                 cornerRadius = CornerRadius(barWidth / 3f, barWidth / 3f),
-                alpha = if (value > 0) 1f else 0.25f
+                alpha = when {
+                    value <= 0 -> 0.25f
+                    selected < 0 || index == selected -> 1f
+                    else -> 0.5f
+                }
             )
         }
     }
@@ -316,7 +346,7 @@ private fun HourHistogram(hours: List<Int>, peakHour: Int) {
         val maxValue = (hours.maxOrNull() ?: 0).coerceAtLeast(1).toFloat()
         hours.forEachIndexed { hour, value ->
             val h = (value / maxValue * size.height).coerceAtLeast(2.dp.toPx())
-            val highlighted = hour == peakHour || (value > 0 && value >= maxValue * 0.7f)
+            val highlighted = value > 0 && (hour == peakHour || value >= maxValue * 0.7f)
             drawRoundRect(
                 color = if (highlighted) OpalColors.Accent else OpalColors.BarBottom,
                 topLeft = Offset(hour * (barWidth + gap), size.height - h),
@@ -328,21 +358,11 @@ private fun HourHistogram(hours: List<Int>, peakHour: Int) {
     }
 }
 
-private fun periodLabel(days: Int): String = when (days) {
-    7 -> "本周"
-    30 -> "本月"
-    else -> "今年"
-}
-
-private fun trendLabels(days: Int): List<String> = when {
-    days == 7 -> listOf("一", "二", "三", "四", "五", "六", "日")
-    days == 30 -> listOf("1", "8", "15", "22", "29")
-    else -> listOf("1月", "4月", "7月", "10月", "12月")
-}
+private fun periodLabel(days: Int): String = "近${days}天"
 
 private fun peakLabel(snapshot: AnalyticsSnapshot): String? {
     if (snapshot.hours.sum() == 0) return null
-    val top = snapshot.hours.indices.sortedByDescending { snapshot.hours[it] }.take(3).sorted()
+    val top = snapshot.hours.indices.filter { snapshot.hours[it] > 0 }.sortedByDescending { snapshot.hours[it] }.take(3).sorted()
     return top.joinToString("、") { "${it}点" }
 }
 
@@ -354,11 +374,8 @@ private fun formatDwell(ms: Long): String {
 }
 
 private fun describe(snapshot: AnalyticsSnapshot): String = buildString {
-    when {
-        snapshot.impulseRate >= 0.5f -> append("一半以上的打开在 5 秒内关掉——多数是无意识的点开。")
-        snapshot.impulseRate >= 0.3f -> append("有一定比例的打开没有停留，说明习惯正在形成。")
-        else -> append("打开后大多会停留，说明是有目的的进入。")
-    }
+    if (snapshot.totals.opens == 0) append("暂无实际进入记录。")
+    else append("冲动率按快速离开或切换到其他应用的会话计算。")
     val peak = peakLabel(snapshot)
     if (peak != null) {
         if (snapshot.concentration >= 0.5f) append("使用高度集中在 $peak。")

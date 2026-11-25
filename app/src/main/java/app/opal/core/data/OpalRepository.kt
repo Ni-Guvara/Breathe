@@ -67,7 +67,7 @@ class OpalRepository(context: Context) {
 
     private val stateLock = Any()
     private val pendingChanges = mutableListOf<(OpalState) -> OpalState>()
-    private val writes = Channel<OpalState>(Channel.UNLIMITED)
+    private val writes = Channel<OpalState>(Channel.CONFLATED)
     private val loaded = CompletableDeferred<Unit>()
     private val _loadFailed = MutableStateFlow(false)
     val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
@@ -109,6 +109,7 @@ class OpalRepository(context: Context) {
                 return
             }
             val next = transform(_state.value)
+            if (next == _state.value) return
             _state.value = next
             writes.trySend(next)
         }
@@ -175,41 +176,39 @@ class OpalRepository(context: Context) {
         changeState { it.copy(lastOpenAt = it.lastOpenAt + (pkg to at)) }
     }
 
-    suspend fun consumeAllowance(pkg: String) {
-        val key = "$pkg@${LocalDate.now()}"
-        update { current ->
+    fun continueFromPause(pkg: String, pauseId: Long?, now: Long, deadline: Long) {
+        val usageKey = "$pkg@${LocalDate.now()}"
+        changeState { current ->
             current.copy(
-                dailyUsage = current.dailyUsage.toMutableMap().apply {
-                    this[key] = (this[key] ?: 0) + 1
-                }
+                attempts = updatePauseOutcome(current.attempts, pauseId, OpenOutcome.CONTINUED),
+                lastOpenAt = current.lastOpenAt + (pkg to now),
+                reInterventionAt = current.reInterventionAt + (pkg to deadline),
+                dailyUsage = current.dailyUsage + (usageKey to (current.dailyUsage.getOrDefault(usageKey, 0) + 1))
             )
         }
     }
 
-    /**
-     * Records “a pause screen was shown” synchronously, so the pause screen itself —
-     * and the home list right after — read the same number.
-     */
-    fun recordPauseNow(pkg: String, kind: app.opal.core.model.BlockKind) {
-        val attempt = OpenAttempt(
-            packageName = pkg,
-            startedAt = System.currentTimeMillis(),
-            outcome = app.opal.core.model.OpenOutcome.DISMISSED,
-            blockKind = kind
-        )
-        changeState { it.copy(attempts = (it.attempts + attempt).takeLast(MAX_ATTEMPTS)) }
+    fun recordPauseNow(id: Long, pkg: String, kind: BlockKind) {
+        val attempt = OpenAttempt(id = id, packageName = pkg, startedAt = System.currentTimeMillis(),
+            outcome = OpenOutcome.PAUSE_SHOWN, blockKind = kind)
+        changeState { current ->
+            if (current.attempts.any { it.id == id }) current
+            else current.copy(attempts = (current.attempts + attempt).takeLast(MAX_ATTEMPTS))
+        }
     }
 
-    suspend fun recordAttempt(attempt: OpenAttempt) {
-        update { current ->
-            val trimmed = (current.attempts + attempt).takeLast(MAX_ATTEMPTS)
-            val lastOpen = if (attempt.outcome == OpenOutcome.VALID) {
-                current.lastOpenAt + (attempt.packageName to attempt.startedAt)
-            } else {
-                current.lastOpenAt
-            }
-            current.copy(attempts = trimmed, lastOpenAt = lastOpen)
-        }
+    fun dismissPause(id: Long?) {
+        if (id == null) return
+        changeState { it.copy(attempts = updatePauseOutcome(it.attempts, id, OpenOutcome.DISMISSED)) }
+    }
+
+    private fun updatePauseOutcome(attempts: List<OpenAttempt>, id: Long?, outcome: OpenOutcome): List<OpenAttempt> {
+        if (id == null) return attempts
+        return attempts.map { if (it.id == id && it.outcome == OpenOutcome.PAUSE_SHOWN) it.copy(outcome = outcome) else it }
+    }
+
+    fun recordAttempt(attempt: OpenAttempt) {
+        changeState { it.copy(attempts = (it.attempts + attempt).takeLast(MAX_ATTEMPTS)) }
     }
 
     suspend fun updateSettings(transform: (UserSettings) -> UserSettings) {
@@ -218,134 +217,8 @@ class OpalRepository(context: Context) {
 
     // ---- derived values for UI ----
 
-    /** All time spent inside managed apps today (valid + short sessions). */
-    fun todayScreenMs(): Long {
-        val start = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
-            .toInstant().toEpochMilli()
-        return _state.value.attempts
-            .filter { it.startedAt >= start }
-            .sumOf { it.durationMs }
-    }
-
-    fun todayValidMs(): Long {
-        val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        return _state.value.attempts
-            .filter { it.outcome == OpenOutcome.VALID && it.startedAt >= start }
-            .sumOf { it.durationMs }
-    }
-
-    fun todayInterventions(): Int {
-        val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        return _state.value.attempts.count { it.startedAt >= start && it.blockKind != null }
-    }
-
-    fun todayImpulses(): Int {
-        val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        return _state.value.attempts.count { it.startedAt >= start && it.outcome == OpenOutcome.IMPULSE }
-    }
-
-    // ---- analytics ---------------------------------------------------------------
-
-    /** Daily rows for the last [days] days, one per app that was opened at least once. */
-    fun dailyStats(days: Int = 7, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<app.opal.core.model.DailyStat> {
-        val today = java.time.LocalDate.now(zone)
-        val from = today.minusDays((days - 1).toLong())
-        val fromMs = from.atStartOfDay(zone).toInstant().toEpochMilli()
-        val attempts = _state.value.attempts.filter { it.startedAt >= fromMs }
-
-        return attempts
-            .groupBy { attempt ->
-                val date = java.time.Instant.ofEpochMilli(attempt.startedAt).atZone(zone).toLocalDate()
-                date to attempt.packageName
-            }
-            .map { (key, list) ->
-                val (date, pkg) = key
-                val hours = MutableList(24) { 0 }
-                var firstMinute = -1
-                list.forEach { attempt ->
-                    val local = java.time.Instant.ofEpochMilli(attempt.startedAt).atZone(zone)
-                    hours[local.hour] += 1
-                    val minuteOfDay = local.hour * 60 + local.minute
-                    if (firstMinute < 0 || minuteOfDay < firstMinute) firstMinute = minuteOfDay
-                }
-                app.opal.core.model.DailyStat(
-                    date = date,
-                    pkg = pkg,
-                    opens = list.size,
-                    minutes = list.sumOf { it.durationMs } / 60_000L,
-                    impulseOpens = list.count { it.outcome == app.opal.core.model.OpenOutcome.IMPULSE },
-                    dismissedAtPause = list.count { it.outcome == app.opal.core.model.OpenOutcome.DISMISSED },
-                    reIntervened = list.count { it.blockKind == app.opal.core.model.BlockKind.RE_INTERVENTION_SHIELD },
-                    firstOpenMinute = firstMinute,
-                    hourHistogram = hours
-                )
-            }
-            .sortedWith(compareBy({ it.date }, { it.pkg }))
-    }
-
-    fun statsForPackage(pkg: String, days: Int = 7): List<app.opal.core.model.DailyStat> =
-        dailyStats(days).filter { it.pkg == pkg }
-
-    // ---- analytics -----------------------------------------------------------------------
-
-    /** Everything the stats screen and the AI layer need for one period (7 / 30 / 365 days). */
-    fun analytics(
-        days: Int,
-        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
-    ): app.opal.core.model.AnalyticsSnapshot {
-        val stats = dailyStats(days, zone)
-        val today = java.time.LocalDate.now(zone)
-        val from = today.minusDays((days - 1).toLong())
-        val byDate = stats.groupBy { it.date }
-
-        val daily = (0 until days).map { offset ->
-            val date = from.plusDays(offset.toLong())
-            val rows = byDate[date].orEmpty()
-            app.opal.core.model.DayPoint(
-                date = date,
-                screenMs = rows.sumOf { it.minutes } * 60_000L,
-                opens = rows.sumOf { it.opens },
-                pauses = rows.sumOf { it.dismissedAtPause }
-            )
-        }
-
-        val fromMs = from.atStartOfDay(zone).toInstant().toEpochMilli()
-        val validAttempts = _state.value.attempts.filter {
-            it.startedAt >= fromMs && it.outcome == app.opal.core.model.OpenOutcome.VALID
-        }
-        val dwellByPkg = validAttempts.groupBy { it.packageName }.mapValues { (_, list) ->
-            if (list.isEmpty()) 0L else list.sumOf { it.durationMs } / list.size
-        }
-
-        val apps = stats.groupBy { it.pkg }.map { (pkg, rows) ->
-            app.opal.core.model.AppSummary(
-                pkg = pkg,
-                opens = rows.sumOf { it.opens },
-                screenMs = rows.sumOf { it.minutes } * 60_000L,
-                pauses = rows.sumOf { it.dismissedAtPause },
-                impulses = rows.sumOf { it.impulseOpens },
-                avgDwellMs = dwellByPkg[pkg] ?: 0L
-            )
-        }.sortedByDescending { it.screenMs }
-
-        // “saved” is an estimate: every pause the user declined * that app's average session,
-        // floored at 30s so brand-new installs still show a meaningful number.
-        val savedMs = apps.sumOf { it.pauses * maxOf(it.avgDwellMs, 30_000L) }
-        val totals = app.opal.core.model.AnalyticsTotals(
-            days = days,
-            savedMs = savedMs,
-            screenMs = apps.sumOf { it.screenMs },
-            opens = apps.sumOf { it.opens },
-            pauses = apps.sumOf { it.pauses },
-            impulses = apps.sumOf { it.impulses }
-        )
-        return app.opal.core.model.AnalyticsSnapshot(
-            totals = totals,
-            daily = daily,
-            hours = app.opal.core.model.BehaviorMetrics.sumHours(stats),
-            apps = apps
-        )
-    }
+    fun analytics(days: Int): app.opal.core.model.AnalyticsSnapshot =
+        app.opal.core.model.aggregateUsage(state.value.attempts, days)
 
     /**
      * Compact JSON for the future AI layer: aggregates only, no raw timestamps, no app content.
@@ -357,8 +230,8 @@ class OpalRepository(context: Context) {
         return org.json.JSONObject().apply {
             put("periodDays", totals.days)
             put("totals", org.json.JSONObject().apply {
-                put("savedMinutes", totals.savedMs / 60_000)
-                put("screenMinutes", totals.screenMs / 60_000)
+                put("savedMinutes", totals.savedMs / 60_000.0)
+                put("screenMinutes", totals.screenMs / 60_000.0)
                 put("opens", totals.opens)
                 put("pauses", totals.pauses)
                 put("impulseOpens", totals.impulses)
@@ -374,7 +247,7 @@ class OpalRepository(context: Context) {
                 snapshot.daily.forEach { d ->
                     put(org.json.JSONObject().apply {
                         put("date", d.date.toString())
-                        put("screenMinutes", d.screenMs / 60_000)
+                        put("screenMinutes", d.screenMs / 60_000.0)
                         put("opens", d.opens)
                         put("pauses", d.pauses)
                     })
@@ -386,7 +259,7 @@ class OpalRepository(context: Context) {
                     put(org.json.JSONObject().apply {
                         put("pkg", app.pkg)
                         put("opens", app.opens)
-                        put("screenMinutes", app.screenMs / 60_000)
+                        put("screenMinutes", app.screenMs / 60_000.0)
                         put("pauses", app.pauses)
                         put("impulseRate", app.impulseRate.toDouble())
                         put("avgDwellSeconds", app.avgDwellMs / 1000)
@@ -410,7 +283,7 @@ class OpalRepository(context: Context) {
         return _state.value.attempts.count {
             it.packageName == packageName &&
                 it.startedAt >= since &&
-                it.outcome != app.opal.core.model.OpenOutcome.DISMISSED
+                it.blockKind == null
         }
     }
 

@@ -52,7 +52,11 @@ enum class OpenOutcome {
     IMPULSE,
 
     /** The pause screen was shown and the user went home without entering. */
-    DISMISSED
+    DISMISSED,
+
+    /** A confirmed pause without a recorded choice yet. */
+    PAUSE_SHOWN,
+    CONTINUED
 }
 
 data class ManagedApp(

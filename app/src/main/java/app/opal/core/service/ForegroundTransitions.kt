@@ -5,6 +5,8 @@ class ForegroundTransitions {
     var current: String? = null
         private set
 
+    fun reset() { current = null }
+
     fun accept(pkg: String?, focused: String?, contentEvent: Boolean,
                ignored: Set<String>, interactive: Boolean): Boolean {
         if (!interactive || pkg.isNullOrBlank() || pkg in ignored || pkg == current) return false

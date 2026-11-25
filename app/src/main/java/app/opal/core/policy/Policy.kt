@@ -126,6 +126,11 @@ class PolicyEngine {
 
 /** Session accounting: what counts as a real open (the 5-second rule). */
 object SessionAccounting {
-    fun classify(durationMs: Long, endedByHome: Boolean, thresholdMs: Long): OpenOutcome =
-        if (durationMs >= thresholdMs && endedByHome) OpenOutcome.VALID else OpenOutcome.IMPULSE
+    fun classify(
+        durationMs: Long, endedByHome: Boolean, thresholdMs: Long, endedByIntervention: Boolean = false
+    ): OpenOutcome = if (durationMs >= thresholdMs && (endedByHome || endedByIntervention)) {
+        OpenOutcome.VALID
+    } else {
+        OpenOutcome.IMPULSE
+    }
 }

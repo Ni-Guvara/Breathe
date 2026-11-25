@@ -6,9 +6,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.lifecycle.lifecycleScope
 import app.opal.AppGraph
 import app.opal.core.design.OpalTheme
 import app.opal.core.model.BlockKind
@@ -17,7 +17,6 @@ import app.opal.core.service.InstantCover
 import app.opal.core.service.MediaPause
 import app.opal.core.service.OpalAccessibilityService
 import app.opal.core.service.ReInterventionScheduler
-import kotlinx.coroutines.launch
 
 /**
  * The pause screen. Single instance, excluded from recents, portrait.
@@ -33,6 +32,8 @@ class InterventionActivity : ComponentActivity() {
 
     private var currentPackage: String = ""
     private var declined: Boolean = false
+    private var choiceMade = false
+    private val requestState = mutableStateOf<String?>(null)
     private val packageState = mutableStateOf("")
     private val kindState = mutableStateOf(BlockKind.INTERVENTION)
     private val stageState = mutableIntStateOf(0)
@@ -55,14 +56,14 @@ class InterventionActivity : ComponentActivity() {
             OpalTheme {
                 val pkg = packageState.value
                 if (pkg.isNotBlank()) {
-                    InterventionScreen(
+                    key(requestState.value) { InterventionScreen(
                         packageName = pkg,
                         kind = kindState.value,
                         durationMs = durationState.value,
                         initialStage = stageState.value,
                         onEnter = { seconds -> handleEnter(seconds) },
                         onLeave = { goHome() }
-                    )
+                    ) }
                 }
             }
         }
@@ -72,13 +73,19 @@ class InterventionActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // B-02: re-bind everything to the new app instead of reusing the previous render state.
-        applyIntent(intent)
+        if (applyIntent(intent) && hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            confirmPause()
+        }
     }
 
     private fun applyIntent(intent: Intent?): Boolean {
         val pkg = intent?.getStringExtra(EXTRA_PACKAGE) ?: return false
         if (pkg.isBlank()) return false
+        val request = intent.getStringExtra(EXTRA_REQUEST_ID)
+        if (request != null && request == requestState.value) return true
+        requestState.value = request
         declined = false
+        choiceMade = false
         currentPackage = pkg
         packageState.value = pkg
         kindState.value = runCatching {
@@ -106,15 +113,27 @@ class InterventionActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         InstantCover.hide()
-        lastResumeAt = System.currentTimeMillis()
-        intent.getStringExtra(EXTRA_REQUEST_ID)?.let {
-            OpalAccessibilityService.instance?.interventionVisible(
-                it, currentPackage, intent.getLongExtra(EXTRA_REQUESTED_AT, 0L)
-            )
-        }
-        // the pause is really on screen — the reminder is consumed
-        if (currentPackage.isNotBlank()) {
-            AppGraph.repository.clearReIntervention(currentPackage)
+        if (hasWindowFocus()) confirmPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) confirmPause()
+    }
+
+    private fun pauseId(): Long? = requestState.value?.let { java.util.UUID.fromString(it).leastSignificantBits }
+
+    private fun confirmPause() {
+        val request = requestState.value ?: return
+        val id = pauseId() ?: return
+        val repo = AppGraph.repository
+        repo.recordPauseNow(id, currentPackage, kindState.value)
+        OpalAccessibilityService.instance?.interventionVisible(
+            request, currentPackage, intent.getLongExtra(EXTRA_REQUESTED_AT, 0L)
+        )
+        if (kindState.value == BlockKind.RE_INTERVENTION_SHIELD &&
+            repo.reInterventionDeadline(currentPackage)?.let { it <= System.currentTimeMillis() } == true) {
+            repo.clearReIntervention(currentPackage)
             ReInterventionScheduler.cancel(this, currentPackage)
         }
     }
@@ -130,13 +149,13 @@ class InterventionActivity : ComponentActivity() {
             finish()
             return
         }
-        // quiet window first: the next foreground event must not re-trigger the pause
-        AppGraph.repository.markOpenNow(pkg)
-        val deadline = System.currentTimeMillis() + seconds * 1000L
-        AppGraph.repository.markReIntervention(pkg, deadline)
-        // survives background freezing: an exact alarm re-opens the pause
+        if (choiceMade) return
+        choiceMade = true
+        OpalAccessibilityService.instance?.interventionFinished(requestState.value)
+        val now = System.currentTimeMillis()
+        val deadline = now + seconds * 1000L
+        AppGraph.repository.continueFromPause(pkg, pauseId(), now, deadline)
         ReInterventionScheduler.schedule(this, pkg, deadline)
-        lifecycleScope.launch { AppGraph.repository.consumeAllowance(pkg) }
         OpalAccessibilityService.instance?.scheduleReIntervention(pkg, seconds)
 
         // F-01: jump straight into the target app instead of relying on “it is still behind us”
@@ -145,7 +164,11 @@ class InterventionActivity : ComponentActivity() {
     }
 
     private fun goHome() {
+        if (choiceMade) return
+        choiceMade = true
+        OpalAccessibilityService.instance?.interventionFinished(requestState.value)
         declined = true
+        AppGraph.repository.dismissPause(pauseId())
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         // B-01: the user does not want to enter, so make the app stop its playback as well
@@ -165,10 +188,6 @@ class InterventionActivity : ComponentActivity() {
         const val EXTRA_KIND = "extra_kind"
         const val EXTRA_DURATION_MS = "extra_duration_ms"
         const val EXTRA_STAGE = "extra_stage"
-
-        /** Diagnostics: lets the service verify a re-intervention actually surfaced. */
-        @Volatile
-        var lastResumeAt: Long = 0L
 
         /** Opens the pause screen from a foreground context (used by the “测试” row in Settings). */
         fun startTest(context: Context, packageName: String) {

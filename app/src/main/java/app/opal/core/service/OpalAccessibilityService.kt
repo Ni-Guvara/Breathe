@@ -1,7 +1,10 @@
 package app.opal.core.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +20,6 @@ import app.opal.AppGraph
 import app.opal.core.model.BlockKind
 import app.opal.core.model.Decision
 import app.opal.core.model.OpenAttempt
-import app.opal.core.model.OpenOutcome
 import app.opal.core.policy.SessionAccounting
 import app.opal.feature.intervention.InterventionActivity
 import kotlinx.coroutines.CoroutineScope
@@ -50,11 +52,36 @@ class OpalAccessibilityService : AccessibilityService() {
     private var launchRetry: Runnable? = null
     private var pendingLaunchId: String? = null
     private var pendingLaunchPackage: String? = null
+    private data class VisiblePause(val pkg: String, val id: String, val intent: Intent, val confirmedAt: Long)
+    private var visiblePause: VisiblePause? = null
+    private var pendingPauseIntent: Intent? = null
+
+    private var screenReceiverRegistered = false
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (instance !== this@OpalAccessibilityService) return
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    endPreviousSession(endedByHome = false)
+                    transitions.reset()
+                    cancelLaunch()
+                    visiblePause = null
+                    cancelReIntervention()
+                }
+                Intent.ACTION_USER_PRESENT -> currentForegroundPackage()?.let { onSwitch(it, "screen unlocked") }
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppGraph.init(applicationContext)
         homePackages = AppGraph.catalog.homePackages()
+        if (!screenReceiverRegistered) {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }
+            ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        }
         connectionJob?.cancel()
         connectionJob = scope.launch(Dispatchers.Main) {
             runCatching { AppGraph.repository.awaitReady() }.onFailure {
@@ -65,7 +92,7 @@ class OpalAccessibilityService : AccessibilityService() {
             connection.value = true
             val ime = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             ignoredPackages = (ime?.inputMethodList?.map { it.packageName }.orEmpty() +
-                listOf("com.android.systemui", "com.android.permissioncontroller",
+                listOf("com.android.systemui", "miui.systemui.plugin", "com.android.permissioncontroller",
                     "com.google.android.permissioncontroller")).toSet()
             // Recover the current focused app after a system rebind, even without a new switch.
             handler.post { topApplicationPackage()?.let { onSwitch(it, "service connected") } }
@@ -90,6 +117,8 @@ class OpalAccessibilityService : AccessibilityService() {
         if (pkg.isNullOrBlank() || pkg in ignoredPackages || !canIntervene()) return
         // Ignore stale/background windows (including PiP); focus is authoritative when available.
         if (pkg == foregroundPackage) return
+        val pause = visiblePause
+        if (pause?.pkg == pkg && event.eventTime <= pause.confirmedAt) return
         val focused = topApplicationPackage()
         if (focused != null && focused != pkg) return
 
@@ -108,23 +137,32 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     /** A single foreground transition path; system/IME windows never end a usage session. */
-    private fun onSwitch(pkg: String, source: String, focused: String? = null, content: Boolean = false) {
+    private fun onSwitch(
+        pkg: String, source: String, focused: String? = null, content: Boolean = false,
+        endedByIntervention: Boolean = false
+    ) {
         val previous = foregroundPackage
         if (!transitions.accept(pkg, focused, content, ignoredPackages, canIntervene())) return
         if (pkg != packageName && pkg != pendingLaunchPackage) cancelLaunch()
+        if (pkg != packageName && pkg != visiblePause?.pkg) visiblePause = null
         if (pkg != pendingRePkg) cancelReIntervention()
 
-        ForegroundProbe.record(pkg)
         Log.d(TAG, "App switch: $previous -> $pkg ($source)")
 
-        endPreviousSession(previous, pkg)
+        endPreviousSession(pkg in homePackages, endedByIntervention || (pkg == packageName && pendingLaunchId != null))
         // Any switch away from a managed app ends the session: the next entry pauses again.
         if (previous != null && previous != pkg &&
             AppGraph.repository.appFor(previous)?.enabled == true
         ) {
             AppGraph.repository.clearLastOpen(previous)
         }
-        onForegroundChanged(pkg)
+        val pause = visiblePause
+        if (pause?.pkg == pkg && AppGraph.repository.appFor(pkg)?.enabled == true) {
+            // A competing splash can move above an already visible pause. Restore the same request.
+            startPause(pause.pkg, pause.id, pause.intent)
+        } else {
+            onForegroundChanged(pkg)
+        }
     }
 
     private fun canIntervene(): Boolean {
@@ -203,15 +241,13 @@ class OpalAccessibilityService : AccessibilityService() {
         val deadline = repo.reInterventionDeadline(pkg)
         if (deadline != null && now < deadline) {
             Log.d(TAG, "Quiet until re-intervention for $pkg (${(deadline - now) / 1000}s left)")
-            AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime())
+            AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime(), System.currentTimeMillis())
             armReIntervention(pkg, deadline)
             return
         }
         if (deadline != null && now >= deadline) {
             Log.d(TAG, "Re-intervention overdue for $pkg — firing now")
-            AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime())
-            recordBlock(pkg, BlockKind.RE_INTERVENTION_SHIELD)
-            fireReIntervention(pkg)
+            launchIntervention(pkg, BlockKind.RE_INTERVENTION_SHIELD, 10_000)
             return
         }
 
@@ -219,17 +255,14 @@ class OpalAccessibilityService : AccessibilityService() {
         when (decision) {
             is Decision.Allow -> {
                 Log.d(TAG, "Allowing $pkg (${decision.reason})")
-                AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime())
+                AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime(), System.currentTimeMillis())
             }
             is Decision.Intervene -> {
                 Log.d(TAG, "App $pkg is blocked — showing intervention")
-                recordBlock(pkg, decision.kind)
-                AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime())
                 launchIntervention(pkg, decision.kind, decision.durationMs)
             }
             is Decision.Block -> {
                 Log.d(TAG, "Hard-blocking $pkg (${decision.kind})")
-                recordBlock(pkg, decision.kind)
                 launchIntervention(pkg, decision.kind, 0)
             }
         }
@@ -240,20 +273,26 @@ class OpalAccessibilityService : AccessibilityService() {
         launchRetry = null
         pendingLaunchId = null
         pendingLaunchPackage = null
+        pendingPauseIntent = null
     }
 
     fun interventionVisible(requestId: String, pkg: String, requestedAt: Long) {
         if (requestId != pendingLaunchId || pkg != pendingLaunchPackage) return
+        val launch = pendingPauseIntent ?: return
+        visiblePause = VisiblePause(pkg, requestId, launch, SystemClock.uptimeMillis())
         Log.i(TAG, "intervention visible: $pkg request=$requestId latency=${SystemClock.uptimeMillis() - requestedAt}ms")
         cancelLaunch()
+        onSwitch(packageName, "intervention resumed", endedByIntervention = true)
+    }
+
+    fun interventionFinished(requestId: String?) {
+        if (visiblePause?.id == requestId) visiblePause = null
+        if (pendingLaunchId == requestId) cancelLaunch()
     }
 
     private fun launchIntervention(pkg: String, kind: BlockKind, durationMs: Int) {
         if (pendingLaunchPackage == pkg) return
-        cancelLaunch()
         val requestId = java.util.UUID.randomUUID().toString()
-        pendingLaunchId = requestId
-        pendingLaunchPackage = pkg
         val intent = Intent(this, InterventionActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -266,6 +305,15 @@ class OpalAccessibilityService : AccessibilityService() {
             putExtra(InterventionActivity.EXTRA_KIND, kind.name)
             putExtra(InterventionActivity.EXTRA_DURATION_MS, durationMs)
         }
+        startPause(pkg, requestId, intent)
+    }
+
+    private fun startPause(pkg: String, requestId: String, intent: Intent) {
+        if (pendingLaunchId == requestId) return
+        cancelLaunch()
+        pendingLaunchId = requestId
+        pendingLaunchPackage = pkg
+        pendingPauseIntent = intent
         fun start(): Boolean = runCatching { startActivity(intent); true }
             .getOrElse {
                 Log.e(TAG, "Could not start intervention for $pkg", it)
@@ -291,39 +339,19 @@ class OpalAccessibilityService : AccessibilityService() {
         handler.postDelayed(retry, 650)
     }
 
-    private fun endPreviousSession(previous: String?, next: String?) {
-        if (previous == null) return
-        val endedByHome = next != null && next in homePackages
+    private fun endPreviousSession(endedByHome: Boolean, endedByIntervention: Boolean = false) {
         val session = AppGraph.sessions.end(SystemClock.elapsedRealtime()) ?: return
-        val (pkg, duration) = session
-        val threshold = AppGraph.repository.state.value.settings.validOpenThresholdMs
-        val outcome = SessionAccounting.classify(duration, endedByHome, threshold)
-        Log.d(
-            TAG,
-            if (outcome == OpenOutcome.VALID) {
-                "Closing restricted app $pkg — saving closing time (${duration}ms)"
-            } else {
-                "Closing restricted app $pkg — NOT saving (open <${threshold}ms and not going home)"
-            }
-        )
-        scope.launch {
-            AppGraph.repository.recordAttempt(
-                OpenAttempt(
-                    packageName = pkg,
-                    startedAt = System.currentTimeMillis() - duration,
-                    endedAt = System.currentTimeMillis(),
-                    durationMs = duration,
-                    outcome = outcome,
-                    endedByHome = endedByHome
-                )
-            )
-        }
-    }
-
-    private fun recordBlock(pkg: String, kind: BlockKind?) {
-        if (kind == null) return
-        // synchronous: the pause screen must already see this pause in its counter
-        AppGraph.repository.recordPauseNow(pkg, kind)
+        if (session.durationMs == 0L) return
+        val repository = AppGraph.repository
+        val threshold = repository.state.value.settings.validOpenThresholdMs
+        repository.recordAttempt(OpenAttempt(
+            packageName = session.pkg,
+            startedAt = session.startedAt,
+            endedAt = session.startedAt + session.durationMs,
+            durationMs = session.durationMs,
+            outcome = SessionAccounting.classify(session.durationMs, endedByHome, threshold, endedByIntervention),
+            endedByHome = endedByHome
+        ))
     }
 
     override fun onInterrupt() = Unit
@@ -331,6 +359,9 @@ class OpalAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         connectionJob?.cancel()
         handler.removeCallbacksAndMessages(null)
+        endPreviousSession(endedByHome = false)
+        transitions.reset()
+        visiblePause = null
         Log.w(TAG, "accessibility unbound")
         instance = null
         connection.value = false
@@ -340,6 +371,8 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (screenReceiverRegistered) unregisterReceiver(screenReceiver)
+        endPreviousSession(endedByHome = false)
         instance = null
         connection.value = false
         cancelLaunch()

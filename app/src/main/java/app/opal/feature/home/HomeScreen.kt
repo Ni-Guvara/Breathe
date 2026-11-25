@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,11 +50,13 @@ import app.opal.core.design.OpalSectionHeader
 import app.opal.core.design.OpalStatLine
 import app.opal.core.design.clickableNoRipple
 import app.opal.core.model.FrictionMode
-import app.opal.core.model.OpenOutcome
+import app.opal.core.model.aggregateUsage
+import app.opal.core.design.rememberUsageDate
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.opal.core.service.OpalAccessibilityService
 import app.opal.core.service.OpalPermissions
-import java.time.LocalDate
-import java.time.ZoneId
 
 @Composable
 fun HomeScreen(
@@ -66,41 +67,33 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val state by AppGraph.repository.state.collectAsState()
-    var protection by remember { mutableIntStateOf(OpalPermissions.protectionScore(context)) }
     var accessibilityOn by remember { mutableStateOf(OpalPermissions.accessibilityEnabled(context)) }
     val serviceAlive by OpalAccessibilityService.connected.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        protection = OpalPermissions.protectionScore(context)
         accessibilityOn = OpalPermissions.accessibilityEnabled(context)
     }
 
     val managed = state.apps.filter { it.enabled }
-    val screenMs = AppGraph.repository.todayScreenMs()
-    val todaySavedMs = remember(state.attempts.size) { AppGraph.repository.analytics(1).totals.savedMs }
-    val weekSavedMs = remember(state.attempts.size) { AppGraph.repository.analytics(7).totals.savedMs }
-    val monthSavedMs = remember(state.attempts.size) { AppGraph.repository.analytics(30).totals.savedMs }
-    val interventions = AppGraph.repository.todayInterventions()
-    val impulses = AppGraph.repository.todayImpulses()
-    val heroProgress = (todaySavedMs / (2 * 60 * 60 * 1000f)).coerceIn(0.02f, 1f)
-
-    val todayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    val todayAttempts = state.attempts.filter { it.startedAt >= todayStart }
-    val validMinutesByPkg = todayAttempts
-        .filter { it.outcome == OpenOutcome.VALID }
-        .groupBy { it.packageName }
-        .mapValues { (_, list) -> list.sumOf { it.durationMs } / 60_000 }
-    val pausedToday = todayAttempts
-        .filter { it.blockKind != null }
-        .groupBy { it.packageName }
-        .map { (pkg, list) ->
-            PausedApp(
-                pkg = pkg,
-                label = AppGraph.catalog.labelOf(pkg) ?: pkg,
-                pauses = list.size,
-                minutes = validMinutesByPkg[pkg] ?: 0L
-            )
+    val (today, zone) = rememberUsageDate()
+    val attempts = state.attempts
+    val summaries by produceState<List<app.opal.core.model.AnalyticsSnapshot>?>(null, attempts, today, zone) {
+        value = withContext(Dispatchers.Default) {
+            listOf(1, 7, 30).map { aggregateUsage(attempts, it, zone, today) }
         }
-        .sortedByDescending { it.pauses }
+    }
+    val daily = summaries?.firstOrNull()
+    val screenMs = daily?.totals?.screenMs ?: 0L
+    val todaySavedMs = daily?.totals?.savedMs ?: 0L
+    val weekSavedMs = summaries?.get(1)?.totals?.savedMs ?: 0L
+    val monthSavedMs = summaries?.get(2)?.totals?.savedMs ?: 0L
+    val interventions = daily?.totals?.pauses ?: 0
+    val impulses = daily?.totals?.impulses ?: 0
+    val heroProgress = (todaySavedMs / (2 * 60 * 60 * 1000f)).coerceIn(0.02f, 1f)
+    val pausedToday = remember(daily) {
+        daily?.apps.orEmpty().filter { it.pauses > 0 }.sortedByDescending { it.pauses }.map { app ->
+            PausedApp(app.pkg, AppGraph.catalog.labelOf(app.pkg) ?: app.pkg, app.pauses, app.screenMs)
+        }
+    }
     var showAll by remember { mutableStateOf(false) }
 
     OpalBackground {
@@ -158,7 +151,7 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                OpalMicro("今日节省时间", color = OpalColors.Muted)
+                OpalMicro("今日预计节省时间", color = OpalColors.Muted)
                 Spacer(Modifier.height(14.dp))
                 OpalRing(progress = heroProgress, size = 211.dp) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -190,8 +183,8 @@ fun HomeScreen(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("本周节省 ${formatDuration(weekSavedMs)}", color = OpalColors.Muted, fontSize = 12.sp)
-                Text("本月节省 ${formatDuration(monthSavedMs)}", color = OpalColors.Muted, fontSize = 12.sp)
+                Text("近7天预计节省 ${formatDuration(weekSavedMs)}", color = OpalColors.Muted, fontSize = 12.sp)
+                Text("近30天预计节省 ${formatDuration(monthSavedMs)}", color = OpalColors.Muted, fontSize = 12.sp)
             }
 
             Spacer(Modifier.height(10.dp))
@@ -297,7 +290,7 @@ fun HomeScreen(
                                 )
                             }
                             Text(
-                                if (item.minutes > 0) "${item.minutes} 分钟" else "—",
+                                if (item.screenMs > 0) formatDuration(item.screenMs) else "—",
                                 color = OpalColors.Quiet,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace
@@ -356,10 +349,12 @@ private fun frictionHeadline(mode: FrictionMode): String = when (mode) {
 }
 
 internal fun formatDuration(ms: Long): String {
-    if (ms <= 0) return "0m"
+    if (ms <= 0) return "0秒"
+    if (ms < 1_000) return "<1秒"
+    if (ms < 60_000) return "${ms / 1000}秒"
     val minutes = ms / 60_000
     val hours = minutes / 60
-    return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
+    return if (hours > 0) "${hours}小时${minutes % 60}分" else "${minutes}分钟"
 }
 
 internal fun score(screenMs: Long, impulses: Int): Int {
@@ -371,5 +366,5 @@ private data class PausedApp(
     val pkg: String,
     val label: String,
     val pauses: Int,
-    val minutes: Long
+    val screenMs: Long
 )

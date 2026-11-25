@@ -1,33 +1,21 @@
 package app.opal.core.service
 
-/**
- * Per-package session clock. Never mixes packages, never trusts wall-clock time:
- * callers pass `SystemClock.elapsedRealtime()`.
- */
+/** Wall time anchors calendar reports. Elapsed time measures duration across clock changes. */
 class SessionTracker {
+    private data class Active(val pkg: String, val elapsed: Long, val startedAt: Long)
+    data class Completed(val pkg: String, val startedAt: Long, val durationMs: Long)
 
-    private var packageName: String? = null
-    private var startedAtElapsed: Long = 0L
+    private var active: Active? = null
 
-    fun begin(pkg: String, elapsedRealtime: Long) {
-        packageName = pkg
-        startedAtElapsed = elapsedRealtime
+    fun begin(pkg: String, elapsedRealtime: Long, startedAt: Long) {
+        active = Active(pkg, elapsedRealtime, startedAt)
     }
 
-    /** Ends the current session and returns (pkg, durationMs), or null if none was open. */
-    fun end(elapsedRealtime: Long): Pair<String, Long>? {
-        val pkg = packageName ?: return null
-        packageName = null
-        val duration = (elapsedRealtime - startedAtElapsed).coerceAtLeast(0L)
-        return pkg to duration
+    fun end(elapsedRealtime: Long): Completed? {
+        val session = active ?: return null
+        active = null
+        return Completed(session.pkg, session.startedAt, (elapsedRealtime - session.elapsed).coerceAtLeast(0))
     }
 
-    fun cancel() {
-        packageName = null
-    }
-
-    fun current(): String? = packageName
-
-    fun duration(elapsedRealtime: Long): Long =
-        if (packageName == null) 0L else (elapsedRealtime - startedAtElapsed).coerceAtLeast(0L)
+    fun cancel() { active = null }
 }

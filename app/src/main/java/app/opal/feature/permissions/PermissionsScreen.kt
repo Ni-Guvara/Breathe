@@ -191,7 +191,7 @@ fun PermissionsScreen(onBack: () -> Unit, onFinished: () -> Unit) {
                 val ignoringBattery = OpalPermissions.isIgnoringBatteryOptimizations(context)
                 OpalListRow(
                     title = "电池优化白名单",
-                    subtitle = if (ignoringBattery) "已加入，退出应用后不会被清理"
+                    subtitle = if (ignoringBattery) "已加入，系统仍可能清理后台"
                     else "未加入，系统可能清理后台导致失效",
                     modifier = Modifier.padding(horizontal = 16.dp),
                     trailing = {
@@ -226,7 +226,7 @@ fun PermissionsScreen(onBack: () -> Unit, onFinished: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "划掉任务卡不会断开保护；只有系统的「强行停止」会清除授权。",
+                "退出界面可直接回桌面。部分 HyperOS 手机划掉任务卡会关闭无障碍，届时需手动重新开启。",
                 color = OpalColors.Quiet,
                 fontSize = 11.sp,
                 lineHeight = 17.sp

@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +60,7 @@ import app.opal.core.design.OpalEaseOut
 import app.opal.core.design.OpalGhostButton
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalRing
+import app.opal.core.model.BlockKind
 import app.opal.core.model.FrictionMode
 import java.util.Locale
 import kotlin.math.cos
@@ -83,17 +81,17 @@ private const val MIN_REASON_LENGTH = 2
 @Composable
 fun InterventionScreen(
     packageName: String,
-    kind: app.opal.core.model.BlockKind,
+    kind: BlockKind,
     durationMs: Int,
     initialStage: Int = 0,
     onEnter: (reInterventionSeconds: Int) -> Unit,
     onLeave: () -> Unit
 ) {
-    val label = AppGraph.catalog.labelOf(packageName) ?: packageName
+    val label = remember(packageName) { AppGraph.catalog.labelOf(packageName) ?: packageName }
     val state by AppGraph.repository.state.collectAsState()
     val friction = state.apps.firstOrNull { it.packageName == packageName }?.friction
         ?: state.settings.defaultFriction
-    val pausesToday = remember(packageName) { AppGraph.repository.pausesToday(packageName) }
+    val pausesToday = remember(packageName, state.attempts) { AppGraph.repository.pausesToday(packageName) }
 
     var stage by remember(packageName, initialStage) { mutableIntStateOf(initialStage) }
     var minutes by remember(packageName) { mutableFloatStateOf(3f) }
@@ -102,15 +100,20 @@ fun InterventionScreen(
         mutableStateOf(friction == FrictionMode.WRITE_REASON)
     }
     var reason by remember(packageName) { mutableStateOf("") }
-    val snackbar = remember { SnackbarHostState() }
 
-    val totalMs = when (friction) {
-        FrictionMode.BREATHING -> BREATH_TOTAL_MS
-        FrictionMode.WAIT_10S -> WAIT_TOTAL_MS
-        FrictionMode.WRITE_REASON -> 0f
+    val blockMessage = when (kind) {
+        BlockKind.DAILY_BUDGET -> "今日次数已用完"
+        BlockKind.RECURRING_BLOCK, BlockKind.PARTNER_SCHEDULE -> "当前处于拦截时段"
+        BlockKind.INSTANT_BLOCK, BlockKind.WEBSITE_BLOCKED, BlockKind.APP_CONTENT -> "当前规则禁止进入"
+        BlockKind.INTERVENTION, BlockKind.RE_INTERVENTION_SHIELD -> null
     }
-
-    LaunchedEffect(stage, friction, packageName) {
+    val totalMs = when {
+        blockMessage != null -> 0f
+        friction == FrictionMode.BREATHING -> BREATH_TOTAL_MS
+        friction == FrictionMode.WAIT_10S -> durationMs.takeIf { it > 0 }?.toFloat() ?: WAIT_TOTAL_MS
+        else -> 0f
+    }
+    LaunchedEffect(stage, totalMs, packageName) {
         if (stage != 0 || totalMs <= 0f) {
             gateDone = true
             return@LaunchedEffect
@@ -129,22 +132,6 @@ fun InterventionScreen(
         }
     }
 
-    val inhale = elapsed < BREATH_INHALE_MS
-    val phase = when {
-        gateDone -> 0f
-        friction != FrictionMode.BREATHING -> 1f
-        inhale -> ease(elapsed / BREATH_INHALE_MS)
-        else -> 1f - ease((elapsed - BREATH_INHALE_MS) / (BREATH_TOTAL_MS - BREATH_INHALE_MS))
-    }
-    val scale by animateFloatAsState(
-        targetValue = 0.76f + phase * 0.36f,
-        animationSpec = tween(160),
-        label = "breath"
-    )
-    val waitingSeconds = if (friction == FrictionMode.WAIT_10S) {
-        ((totalMs - elapsed) / 1000f).let { if (it <= 0f) 0 else kotlin.math.ceil(it).toInt() }
-    } else 0
-
     BackHandler { onLeave() }
 
     Box(Modifier.fillMaxSize().background(OpalColors.Base)) {
@@ -161,28 +148,19 @@ fun InterventionScreen(
             Text(label, color = OpalColors.Text, fontSize = 21.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(5.dp))
             Text(
-                if (stage == 0) "打开前暂停" else "再干预",
+                blockMessage ?: if (stage != 0 || kind == BlockKind.RE_INTERVENTION_SHIELD) "再干预" else "打开前暂停",
                 color = OpalColors.Muted,
                 fontSize = 12.sp
             )
 
             Spacer(Modifier.weight(0.35f))
 
-            if (stage == 0) {
+            if (blockMessage != null) {
+                Text(blockMessage, color = OpalColors.Text, fontSize = 20.sp)
+            } else if (stage == 0) {
                 when (friction) {
-                    FrictionMode.BREATHING -> BreathStage(
-                        scale = scale,
-                        breathe = phase,
-                        inhale = inhale,
-                        done = gateDone,
-                        pausesToday = pausesToday
-                    )
-                    FrictionMode.WAIT_10S -> WaitStage(
-                        seconds = waitingSeconds,
-                        done = gateDone,
-                        pausesToday = pausesToday,
-                        progress = (elapsed / WAIT_TOTAL_MS).coerceIn(0f, 1f)
-                    )
+                    FrictionMode.BREATHING -> AnimatedBreathStage({ elapsed }, gateDone, pausesToday)
+                    FrictionMode.WAIT_10S -> AnimatedWaitStage({ elapsed }, totalMs, gateDone, pausesToday)
                     FrictionMode.WRITE_REASON -> ReasonStage(
                         label = label,
                         pausesToday = pausesToday,
@@ -200,37 +178,39 @@ fun InterventionScreen(
                 reason.trim().length >= MIN_REASON_LENGTH || stage != 0
 
             AnimatedVisibility(
-                visible = stage != 0 || gateDone,
+                visible = blockMessage != null || stage != 0 || gateDone,
                 enter = fadeIn(tween(320, easing = OpalEaseOut)) +
                     slideInVertically(tween(320, easing = OpalEaseOut)) { it / 4 },
                 exit = fadeOut(tween(120))
             ) {
                 Column {
                     OpalPrimaryButton(text = "我不想进入 $label", onClick = onLeave)
-                    Spacer(Modifier.height(4.dp))
-                    OpalGhostButton(
-                        text = if (continueEnabled) "继续进入 $label" else "先写下用途",
-                        onClick = {
-                            if (continueEnabled) {
-                                if (stage == 0) {
-                                    stage = 1
-                                } else {
-                                    onEnter((minutes * 60).toInt().coerceIn(60, 300))
+                    if (blockMessage == null) {
+                        Spacer(Modifier.height(4.dp))
+                        OpalGhostButton(
+                            text = if (continueEnabled) "继续进入 $label" else "先写下用途",
+                            onClick = {
+                                if (continueEnabled) {
+                                    if (stage == 0) {
+                                        stage = 1
+                                    } else {
+                                        onEnter((minutes * 60).toInt().coerceIn(60, 300))
+                                    }
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
 
             AnimatedVisibility(
-                visible = stage == 0 && !gateDone && friction != FrictionMode.WRITE_REASON,
+                visible = blockMessage == null && stage == 0 && !gateDone && friction != FrictionMode.WRITE_REASON,
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(160))
             ) {
                 Text(
                     if (friction == FrictionMode.BREATHING) "跟着光环呼吸，结束后可以选择"
-                    else "等待 10 秒，结束后可以选择",
+                    else "等待结束后可以选择",
                     color = OpalColors.Quiet,
                     fontSize = 12.sp
                 )
@@ -238,8 +218,27 @@ fun InterventionScreen(
             Spacer(Modifier.height(20.dp))
         }
 
-        SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
+}
+
+// Read frame state in these smaller scopes, leaving buttons and text outside the frame loop.
+@Composable
+private fun AnimatedBreathStage(elapsed: () -> Float, done: Boolean, pausesToday: Int) {
+    val ms = elapsed()
+    val inhale = ms < BREATH_INHALE_MS
+    val phase = when {
+        done -> 0f
+        inhale -> ease(ms / BREATH_INHALE_MS)
+        else -> 1f - ease((ms - BREATH_INHALE_MS) / (BREATH_TOTAL_MS - BREATH_INHALE_MS))
+    }
+    BreathStage(0.76f + phase * 0.36f, phase, inhale, done, pausesToday)
+}
+
+@Composable
+private fun AnimatedWaitStage(elapsed: () -> Float, totalMs: Float, done: Boolean, pausesToday: Int) {
+    val ms = elapsed()
+    val seconds = kotlin.math.ceil(((totalMs - ms) / 1000f).coerceAtLeast(0f)).toInt()
+    WaitStage(seconds, done, pausesToday, (ms / totalMs).coerceIn(0f, 1f))
 }
 
 @Composable
