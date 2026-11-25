@@ -78,6 +78,7 @@ class InterventionActivity : ComponentActivity() {
     private fun applyIntent(intent: Intent?): Boolean {
         val pkg = intent?.getStringExtra(EXTRA_PACKAGE) ?: return false
         if (pkg.isBlank()) return false
+        declined = false
         currentPackage = pkg
         packageState.value = pkg
         kindState.value = runCatching {
@@ -106,6 +107,11 @@ class InterventionActivity : ComponentActivity() {
         super.onResume()
         InstantCover.hide()
         lastResumeAt = System.currentTimeMillis()
+        intent.getStringExtra(EXTRA_REQUEST_ID)?.let {
+            OpalAccessibilityService.instance?.interventionVisible(
+                it, currentPackage, intent.getLongExtra(EXTRA_REQUESTED_AT, 0L)
+            )
+        }
         // the pause is really on screen — the reminder is consumed
         if (currentPackage.isNotBlank()) {
             AppGraph.repository.clearReIntervention(currentPackage)
@@ -153,6 +159,8 @@ class InterventionActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_REQUEST_ID = "extra_request_id"
+        const val EXTRA_REQUESTED_AT = "extra_requested_at"
         const val EXTRA_PACKAGE = "extra_package"
         const val EXTRA_KIND = "extra_kind"
         const val EXTRA_DURATION_MS = "extra_duration_ms"

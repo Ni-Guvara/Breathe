@@ -14,6 +14,8 @@ import app.opal.core.model.OpenOutcome
 import app.opal.core.model.ScheduleWindow
 import app.opal.core.model.UserSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,12 +65,52 @@ class OpalRepository(context: Context) {
     private val _state = MutableStateFlow(OpalState())
     val state: StateFlow<OpalState> = _state.asStateFlow()
 
+    private val stateLock = Any()
+    private val pendingChanges = mutableListOf<(OpalState) -> OpalState>()
+    private val writes = Channel<OpalState>(Channel.UNLIMITED)
+    private val loaded = CompletableDeferred<Unit>()
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+    private val _ready = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
     init {
         scope.launch {
-            val stored = appContext.opalDataStore.data.first()[key]
-            if (stored != null) {
-                runCatching { _state.value = decode(stored) }
+            // No disk IO on the Application/service main thread. Decisions wait for readiness.
+            val restored = runCatching {
+                appContext.opalDataStore.data.first()[key]?.let(::decode) ?: OpalState()
+            }.getOrElse {
+                android.util.Log.e("OpalRepository", "Could not restore protection configuration", it)
+                _loadFailed.value = true
+                loaded.completeExceptionally(it)
+                return@launch
             }
+            synchronized(stateLock) {
+                _state.value = pendingChanges.fold(restored) { state, change -> change(state) }
+                if (pendingChanges.isNotEmpty()) writes.trySend(_state.value)
+                pendingChanges.clear()
+                _ready.value = true
+            }
+            loaded.complete(Unit)
+            // A single writer preserves mutation order; older snapshots cannot overwrite newer ones.
+            for (next in writes) {
+                runCatching { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
+                    .onFailure { android.util.Log.e("OpalRepository", "Could not persist configuration", it) }
+            }
+        }
+    }
+
+    suspend fun awaitReady() { loaded.await() }
+
+    private fun changeState(transform: (OpalState) -> OpalState) {
+        synchronized(stateLock) {
+            if (!_ready.value) {
+                pendingChanges += transform
+                return
+            }
+            val next = transform(_state.value)
+            _state.value = next
+            writes.trySend(next)
         }
     }
 
@@ -117,38 +159,20 @@ class OpalRepository(context: Context) {
      * *next* open of that app is a fresh start and gets paused again.
      */
     fun clearLastOpen(pkg: String) {
-        val current = _state.value
-        if (current.lastOpenAt[pkg] == null) return
-        val next = current.copy(lastOpenAt = current.lastOpenAt - pkg)
-        _state.value = next
-        scope.launch { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
+        changeState { it.copy(lastOpenAt = it.lastOpenAt - pkg) }
     }
 
-    /** Persisted so leaving the app (notification, another app) does not lose the reminder. */
+    /** Persisted so switching apps does not lose the selected usage window. */
     fun markReIntervention(pkg: String, at: Long) {
-        val current = _state.value
-        val next = current.copy(reInterventionAt = current.reInterventionAt + (pkg to at))
-        _state.value = next
-        scope.launch { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
+        changeState { it.copy(reInterventionAt = it.reInterventionAt + (pkg to at)) }
     }
 
     fun clearReIntervention(pkg: String) {
-        val current = _state.value
-        if (current.reInterventionAt[pkg] == null) return
-        val next = current.copy(reInterventionAt = current.reInterventionAt - pkg)
-        _state.value = next
-        scope.launch { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
+        changeState { it.copy(reInterventionAt = it.reInterventionAt - pkg) }
     }
 
-    /**
-     * Marks “the user just entered this app”. Called synchronously before the pause screen
-     * closes so the very next accessibility event already sees the quiet window.
-     */
     fun markOpenNow(pkg: String, at: Long = System.currentTimeMillis()) {
-        val current = _state.value
-        val next = current.copy(lastOpenAt = current.lastOpenAt + (pkg to at))
-        _state.value = next
-        scope.launch { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
+        changeState { it.copy(lastOpenAt = it.lastOpenAt + (pkg to at)) }
     }
 
     suspend fun consumeAllowance(pkg: String) {
@@ -173,10 +197,7 @@ class OpalRepository(context: Context) {
             outcome = app.opal.core.model.OpenOutcome.DISMISSED,
             blockKind = kind
         )
-        val current = _state.value
-        val next = current.copy(attempts = (current.attempts + attempt).takeLast(MAX_ATTEMPTS))
-        _state.value = next
-        scope.launch { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
+        changeState { it.copy(attempts = (it.attempts + attempt).takeLast(MAX_ATTEMPTS)) }
     }
 
     suspend fun recordAttempt(attempt: OpenAttempt) {
@@ -196,6 +217,15 @@ class OpalRepository(context: Context) {
     }
 
     // ---- derived values for UI ----
+
+    /** All time spent inside managed apps today (valid + short sessions). */
+    fun todayScreenMs(): Long {
+        val start = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
+        return _state.value.attempts
+            .filter { it.startedAt >= start }
+            .sumOf { it.durationMs }
+    }
 
     fun todayValidMs(): Long {
         val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -242,7 +272,7 @@ class OpalRepository(context: Context) {
                     date = date,
                     pkg = pkg,
                     opens = list.size,
-                    minutes = list.sumOf { if (it.outcome == app.opal.core.model.OpenOutcome.VALID) it.durationMs else 0L } / 60_000L,
+                    minutes = list.sumOf { it.durationMs } / 60_000L,
                     impulseOpens = list.count { it.outcome == app.opal.core.model.OpenOutcome.IMPULSE },
                     dismissedAtPause = list.count { it.outcome == app.opal.core.model.OpenOutcome.DISMISSED },
                     reIntervened = list.count { it.blockKind == app.opal.core.model.BlockKind.RE_INTERVENTION_SHIELD },
@@ -255,6 +285,116 @@ class OpalRepository(context: Context) {
 
     fun statsForPackage(pkg: String, days: Int = 7): List<app.opal.core.model.DailyStat> =
         dailyStats(days).filter { it.pkg == pkg }
+
+    // ---- analytics -----------------------------------------------------------------------
+
+    /** Everything the stats screen and the AI layer need for one period (7 / 30 / 365 days). */
+    fun analytics(
+        days: Int,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    ): app.opal.core.model.AnalyticsSnapshot {
+        val stats = dailyStats(days, zone)
+        val today = java.time.LocalDate.now(zone)
+        val from = today.minusDays((days - 1).toLong())
+        val byDate = stats.groupBy { it.date }
+
+        val daily = (0 until days).map { offset ->
+            val date = from.plusDays(offset.toLong())
+            val rows = byDate[date].orEmpty()
+            app.opal.core.model.DayPoint(
+                date = date,
+                screenMs = rows.sumOf { it.minutes } * 60_000L,
+                opens = rows.sumOf { it.opens },
+                pauses = rows.sumOf { it.dismissedAtPause }
+            )
+        }
+
+        val fromMs = from.atStartOfDay(zone).toInstant().toEpochMilli()
+        val validAttempts = _state.value.attempts.filter {
+            it.startedAt >= fromMs && it.outcome == app.opal.core.model.OpenOutcome.VALID
+        }
+        val dwellByPkg = validAttempts.groupBy { it.packageName }.mapValues { (_, list) ->
+            if (list.isEmpty()) 0L else list.sumOf { it.durationMs } / list.size
+        }
+
+        val apps = stats.groupBy { it.pkg }.map { (pkg, rows) ->
+            app.opal.core.model.AppSummary(
+                pkg = pkg,
+                opens = rows.sumOf { it.opens },
+                screenMs = rows.sumOf { it.minutes } * 60_000L,
+                pauses = rows.sumOf { it.dismissedAtPause },
+                impulses = rows.sumOf { it.impulseOpens },
+                avgDwellMs = dwellByPkg[pkg] ?: 0L
+            )
+        }.sortedByDescending { it.screenMs }
+
+        // “saved” is an estimate: every pause the user declined * that app's average session,
+        // floored at 30s so brand-new installs still show a meaningful number.
+        val savedMs = apps.sumOf { it.pauses * maxOf(it.avgDwellMs, 30_000L) }
+        val totals = app.opal.core.model.AnalyticsTotals(
+            days = days,
+            savedMs = savedMs,
+            screenMs = apps.sumOf { it.screenMs },
+            opens = apps.sumOf { it.opens },
+            pauses = apps.sumOf { it.pauses },
+            impulses = apps.sumOf { it.impulses }
+        )
+        return app.opal.core.model.AnalyticsSnapshot(
+            totals = totals,
+            daily = daily,
+            hours = app.opal.core.model.BehaviorMetrics.sumHours(stats),
+            apps = apps
+        )
+    }
+
+    /**
+     * Compact JSON for the future AI layer: aggregates only, no raw timestamps, no app content.
+     * This is exactly the payload shape the DeepSeek call will use.
+     */
+    fun analyticsJson(days: Int): String {
+        val snapshot = analytics(days)
+        val totals = snapshot.totals
+        return org.json.JSONObject().apply {
+            put("periodDays", totals.days)
+            put("totals", org.json.JSONObject().apply {
+                put("savedMinutes", totals.savedMs / 60_000)
+                put("screenMinutes", totals.screenMs / 60_000)
+                put("opens", totals.opens)
+                put("pauses", totals.pauses)
+                put("impulseOpens", totals.impulses)
+                put("impulseRate", snapshot.impulseRate.toDouble())
+                put("avgDwellSeconds", snapshot.avgDwellMs / 1000)
+                put("concentration", snapshot.concentration.toDouble())
+                put("peakHours", org.json.JSONArray().apply {
+                    snapshot.hours.indices.sortedByDescending { snapshot.hours[it] }
+                        .take(3).forEach { put(it) }
+                })
+            })
+            put("daily", org.json.JSONArray().apply {
+                snapshot.daily.forEach { d ->
+                    put(org.json.JSONObject().apply {
+                        put("date", d.date.toString())
+                        put("screenMinutes", d.screenMs / 60_000)
+                        put("opens", d.opens)
+                        put("pauses", d.pauses)
+                    })
+                }
+            })
+            put("hours", org.json.JSONArray().apply { snapshot.hours.forEach { put(it) } })
+            put("apps", org.json.JSONArray().apply {
+                snapshot.apps.take(10).forEach { app ->
+                    put(org.json.JSONObject().apply {
+                        put("pkg", app.pkg)
+                        put("opens", app.opens)
+                        put("screenMinutes", app.screenMs / 60_000)
+                        put("pauses", app.pauses)
+                        put("impulseRate", app.impulseRate.toDouble())
+                        put("avgDwellSeconds", app.avgDwellMs / 1000)
+                    })
+                }
+            })
+        }.toString()
+    }
 
     /** Opens of one package in the last 24 hours — what the pause screen shows instead of a timer. */
     /** Pause screens shown for this app today — the number the home list shows. */
@@ -275,9 +415,8 @@ class OpalRepository(context: Context) {
     }
 
     private suspend fun update(transform: (OpalState) -> OpalState) {
-        val next = transform(_state.value)
-        _state.value = next
-        appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) }
+        awaitReady()
+        changeState(transform)
     }
 
     // ---- serialisation ----
@@ -417,6 +556,6 @@ class OpalRepository(context: Context) {
     }
 
     companion object {
-        private const val MAX_ATTEMPTS = 2000
+        private const val MAX_ATTEMPTS = 20_000
     }
 }

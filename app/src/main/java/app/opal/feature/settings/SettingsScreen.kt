@@ -89,7 +89,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("我的 one sec", color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("我的 breathe", color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(3.dp))
                         Text("本地数据 · 不上传内容", color = OpalColors.Muted, fontSize = 12.sp)
                     }
@@ -159,7 +159,7 @@ fun SettingsScreen(
                 OpalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow("语言", "简体中文", null, null)
                 OpalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow("关于", "one sec · Opal 0.1.0", null, null)
+                SettingsRow("关于", "breathe · 0.1.0", null, null)
             }
 
             Spacer(Modifier.height(32.dp))

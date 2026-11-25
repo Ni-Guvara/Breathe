@@ -68,18 +68,20 @@ fun HomeScreen(
     val state by AppGraph.repository.state.collectAsState()
     var protection by remember { mutableIntStateOf(OpalPermissions.protectionScore(context)) }
     var accessibilityOn by remember { mutableStateOf(OpalPermissions.accessibilityEnabled(context)) }
-    var serviceAlive by remember { mutableStateOf(OpalAccessibilityService.isConnected) }
+    val serviceAlive by OpalAccessibilityService.connected.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         protection = OpalPermissions.protectionScore(context)
         accessibilityOn = OpalPermissions.accessibilityEnabled(context)
-        serviceAlive = OpalAccessibilityService.isConnected
     }
 
     val managed = state.apps.filter { it.enabled }
-    val validMs = AppGraph.repository.todayValidMs()
+    val screenMs = AppGraph.repository.todayScreenMs()
+    val todaySavedMs = remember(state.attempts.size) { AppGraph.repository.analytics(1).totals.savedMs }
+    val weekSavedMs = remember(state.attempts.size) { AppGraph.repository.analytics(7).totals.savedMs }
+    val monthSavedMs = remember(state.attempts.size) { AppGraph.repository.analytics(30).totals.savedMs }
     val interventions = AppGraph.repository.todayInterventions()
     val impulses = AppGraph.repository.todayImpulses()
-    val heroProgress = (validMs / (2 * 60 * 60 * 1000f)).coerceIn(0.02f, 1f)
+    val heroProgress = (todaySavedMs / (2 * 60 * 60 * 1000f)).coerceIn(0.02f, 1f)
 
     val todayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val todayAttempts = state.attempts.filter { it.startedAt >= todayStart }
@@ -121,10 +123,11 @@ fun HomeScreen(
                 OpalLiveLabel(
                     text = when {
                         !accessibilityOn -> "保护未生效"
+                        !serviceAlive -> "保护服务未连接"
                         managed.isEmpty() -> "尚未添加应用"
                         else -> "保护已开启"
                     },
-                    color = if (accessibilityOn) OpalColors.Accent else OpalColors.Coral
+                    color = if (accessibilityOn && serviceAlive) OpalColors.Accent else OpalColors.Coral
                 )
             }
 
@@ -144,13 +147,7 @@ fun HomeScreen(
                     onFix = onOpenPermissions
                 )
                 Spacer(Modifier.height(10.dp))
-            } else if (protection < 3) {
-                FixBanner(
-                    title = "保护未完全生效",
-                    detail = "已开启 $protection/3 项权限 · 去修复",
-                    onFix = onOpenPermissions
-                )
-                Spacer(Modifier.height(10.dp))
+
             }
 
             // ---- hero ----
@@ -166,7 +163,7 @@ fun HomeScreen(
                 OpalRing(progress = heroProgress, size = 211.dp) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            formatDuration(validMs),
+                            formatDuration(todaySavedMs),
                             color = OpalColors.Text,
                             fontSize = 40.sp,
                             fontWeight = FontWeight.Medium,
@@ -182,11 +179,20 @@ fun HomeScreen(
             // ---- stat line ----
             OpalDivider()
             OpalStatLine(
-                first = "专注评分" to "${score(validMs, impulses)}↗",
-                second = "屏幕时间" to formatDuration(validMs),
+                first = "专注评分" to "${score(screenMs, impulses)}↗",
+                second = "屏幕时间" to formatDuration(screenMs),
                 third = "保护应用" to "${managed.size}个"
             )
             OpalDivider()
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("本周节省 ${formatDuration(weekSavedMs)}", color = OpalColors.Muted, fontSize = 12.sp)
+                Text("本月节省 ${formatDuration(monthSavedMs)}", color = OpalColors.Muted, fontSize = 12.sp)
+            }
 
             Spacer(Modifier.height(10.dp))
 
@@ -356,8 +362,8 @@ internal fun formatDuration(ms: Long): String {
     return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
 }
 
-internal fun score(validMs: Long, impulses: Int): Int {
-    val base = 60 + (validMs / 60_000).toInt().coerceAtMost(30) + impulses.coerceAtMost(10)
+internal fun score(screenMs: Long, impulses: Int): Int {
+    val base = 60 + (screenMs / 60_000).toInt().coerceAtMost(30) + impulses.coerceAtMost(10)
     return base.coerceIn(0, 100)
 }
 

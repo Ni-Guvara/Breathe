@@ -45,6 +45,8 @@ import app.opal.core.design.OpalCard
 import app.opal.core.design.OpalChip
 import app.opal.core.design.OpalColors
 import app.opal.core.design.OpalDimens
+import app.opal.core.design.OpalListRow
+import app.opal.core.design.OpalDivider
 import app.opal.core.design.OpalMicro
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalRing
@@ -70,13 +72,13 @@ fun PermissionsScreen(onBack: () -> Unit, onFinished: () -> Unit) {
     }
 
     val cards = listOf(
-        PermissionCard("使用情况访问", "用于检测你打开的应用", OpalPermissions.usageAccessEnabled(context)) {
+        PermissionCard("使用情况访问（可选）", "用于辅助统计；基础干预无需此权限", OpalPermissions.usageAccessEnabled(context)) {
             context.startActivity(OpalPermissions.usageSettings(context))
         },
         PermissionCard("无障碍服务", "用于在应用打开时显示暂停", OpalPermissions.accessibilityEnabled(context)) {
             context.startActivity(OpalPermissions.accessibilitySettings(context))
         },
-        PermissionCard("在其他应用上层显示", "用于展示拦截界面", OpalPermissions.overlayEnabled(context)) {
+        PermissionCard("在其他应用上层显示（可选）", "旧版辅助遮罩权限；基础干预无需开启", OpalPermissions.overlayEnabled(context)) {
             context.startActivity(OpalPermissions.overlaySettings(context))
         }
     )
@@ -111,7 +113,7 @@ fun PermissionsScreen(onBack: () -> Unit, onFinished: () -> Unit) {
 
             Spacer(Modifier.height(18.dp))
             Text(
-                "需要以下系统授权才能在指定 App 打开前出现暂停。你可以随时在系统设置中撤销。",
+                "基础干预只需开启无障碍服务：用于识别当前应用并显示暂停页，不采集输入内容。其余授权可选。你可以随时在系统设置中撤销。",
                 color = OpalColors.Muted,
                 fontSize = 13.sp,
                 lineHeight = 21.sp
@@ -181,6 +183,54 @@ fun PermissionsScreen(onBack: () -> Unit, onFinished: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+
+            Spacer(Modifier.height(16.dp))
+            OpalMicro("后台运行", color = OpalColors.Muted)
+            Spacer(Modifier.height(8.dp))
+            OpalCard(contentPadding = 0.dp) {
+                val ignoringBattery = OpalPermissions.isIgnoringBatteryOptimizations(context)
+                OpalListRow(
+                    title = "电池优化白名单",
+                    subtitle = if (ignoringBattery) "已加入，退出应用后不会被清理"
+                    else "未加入，系统可能清理后台导致失效",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    trailing = {
+                        if (ignoringBattery) {
+                            Text("✓", color = OpalColors.Accent, fontSize = 14.sp)
+                        } else {
+                            OpalSmallButton(
+                                text = "去开启",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(OpalPermissions.batterySettings(context))
+                                    }
+                                }
+                            )
+                        }
+                    }
+                )
+                if (MiuiCompat.isMiui) {
+                    OpalDivider(Modifier.padding(horizontal = 16.dp))
+                    OpalListRow(
+                        title = "自启动与后台弹出",
+                        subtitle = "关闭主界面后仍能干预",
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        trailing = {
+                            OpalSmallButton(
+                                text = "去设置",
+                                onClick = { MiuiCompat.openPermissionEditor(context) }
+                            )
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "划掉任务卡不会断开保护；只有系统的「强行停止」会清除授权。",
+                color = OpalColors.Quiet,
+                fontSize = 11.sp,
+                lineHeight = 17.sp
+            )
 
             Spacer(Modifier.height(8.dp))
             Text(

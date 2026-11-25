@@ -33,6 +33,12 @@ object OpalPermissions {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            ?: return false
+        return power.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
     fun notificationsEnabled(context: Context): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 

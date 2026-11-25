@@ -3,6 +3,10 @@ package app.opal
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,17 +21,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppGraph.init(this)
-        handleDebugIntent(intent)
+        // Retire any legacy polling service; accessibility is bound by the system.
+        app.opal.core.service.GuardService.start(this)
+        lifecycleScope.launch {
+            runCatching { AppGraph.repository.awaitReady() }
+                .onSuccess { handleDebugIntent(intent) }
+                .onFailure { Log.e(TAG, "Protection configuration unavailable", it) }
+        }
         setContent {
             OpalTheme {
-                OpalNavHost()
+                val ready by AppGraph.repository.ready.collectAsState()
+                val failed by AppGraph.repository.loadFailed.collectAsState()
+                if (failed) androidx.compose.material3.Text("保护配置恢复失败，请重新打开应用；保护尚未启动。")
+                else if (ready) OpalNavHost()
+                else androidx.compose.material3.Text("正在恢复保护配置…")
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleDebugIntent(intent)
+        lifecycleScope.launch {
+            runCatching { AppGraph.repository.awaitReady() }
+                .onSuccess { handleDebugIntent(intent) }
+                .onFailure { Log.e(TAG, "Protection configuration unavailable", it) }
+        }
     }
 
     /**
@@ -77,6 +95,10 @@ class MainActivity : ComponentActivity() {
             "uncover" -> {
                 app.opal.core.service.InstantCover.hide()
                 Log.d(TAG, "cover hidden")
+            }
+            "analytics" -> {
+                val days = intent.getIntExtra("debug_days", 30).coerceIn(1, 365)
+                Log.d(TAG, "analytics($days)=" + AppGraph.repository.analyticsJson(days))
             }
             "state" -> {
                 val state = AppGraph.repository.state.value

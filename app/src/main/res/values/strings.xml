@@ -1,18 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">one sec</string>
-    <string name="accessibility_label">one sec 拦截</string>
-    <string name="accessibility_description">在你打开已选择的 App 时暂停一下，不读取聊天内容。</string>
+    <string name="app_name">breathe</string>
+    <string name="accessibility_label">breathe 拦截</string>
+    <string name="accessibility_description">在你打开已选择的 App 时先暂停一下，不读取聊天内容。</string>
 
     <string name="nav_home">概览</string>
     <string name="nav_rules">拦截</string>
     <string name="nav_stats">统计</string>
     <string name="nav_me">设置</string>
-
-    <string name="pause_label">PAUSE</string>
-    <string name="intervention_blocked">%1$s 已被拦截</string>
-    <string name="intervention_wait_hint">秒后可以进入</string>
-    <string name="intervention_wait_more">再等 %1$d 秒</string>
-    <string name="intervention_enter_directly">直接进入</string>
-    <string name="intervention_remaining">今天还剩 %1$d 次 · 已省 %2$s</string>
 </resources>
