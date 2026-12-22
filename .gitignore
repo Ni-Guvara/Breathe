@@ -7,3 +7,23 @@ build/
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Local credentials and signing keys
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+
+# Build outputs and device checks
+.kotlin/
+*.apk
+*.aab
+*.apks
+*.log
+/validation/

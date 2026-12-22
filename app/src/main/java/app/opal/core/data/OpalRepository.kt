@@ -50,6 +50,11 @@ data class OpalState(
     fun lastOpen(pkg: String): Long? = lastOpenAt[pkg]
 }
 
+internal fun OpalState.withFriction(mode: FrictionMode): OpalState = copy(
+    settings = settings.copy(defaultFriction = mode),
+    apps = apps.map { it.copy(friction = mode, interventionMs = mode.waitSeconds * 1000) }
+)
+
 /**
  * Single source of truth, persisted as one JSON blob in DataStore.
  *
@@ -146,6 +151,11 @@ class OpalRepository(context: Context) {
         update { current ->
             current.copy(apps = current.apps.map { if (it.packageName == pkg) transform(it) else it })
         }
+    }
+
+    /** The service and the settings UI must see the same mode in one state change. */
+    suspend fun applyFrictionToAll(mode: FrictionMode) {
+        update { it.withFriction(mode) }
     }
 
     suspend fun setSchedules(schedules: List<ScheduleWindow>) {

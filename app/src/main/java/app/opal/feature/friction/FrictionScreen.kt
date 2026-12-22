@@ -1,8 +1,8 @@
 package app.opal.feature.friction
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -28,21 +28,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.opal.AppGraph
 import app.opal.core.design.OpalBackground
-import app.opal.core.design.opalEnter
-import app.opal.core.design.OpalCard
 import app.opal.core.design.OpalColors
 import app.opal.core.design.OpalDimens
-import app.opal.core.design.OpalListRow
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalSectionHeader
 import app.opal.core.design.OpalSmallButton
 import app.opal.core.design.clickableNoRipple
+import app.opal.core.design.opalEnter
 import app.opal.core.model.FrictionMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private data class FrictionOption(
@@ -52,7 +58,7 @@ private data class FrictionOption(
 )
 
 private val options = listOf(
-    FrictionOption(FrictionMode.BREATHING, "呼吸引导", "6 秒吸气 / 6 秒呼气，默认"),
+    FrictionOption(FrictionMode.BREATHING, "呼吸引导", "吸气 6 秒，呼气 6 秒"),
     FrictionOption(FrictionMode.WAIT_10S, "等待 10 秒", "一个短暂停顿，做清醒的决定"),
     FrictionOption(FrictionMode.WRITE_REASON, "写下理由", "先说清楚为什么要进入")
 )
@@ -61,20 +67,36 @@ private val options = listOf(
 fun FrictionScreen(onBack: () -> Unit) {
     val state by AppGraph.repository.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var selected by remember(state.settings.defaultFriction) {
-        mutableStateOf(state.settings.defaultFriction)
-    }
+    val context = LocalContext.current
+    val appCount = state.apps.size
+    val current = state.settings.defaultFriction
+    // Keep edits local to this visit, including when the user leaves via the bottom bar.
+    var draft by remember(current) { mutableStateOf(current) }
+    var saving by remember { mutableStateOf(false) }
 
-    fun apply(mode: FrictionMode) {
+    fun save() {
+        if (saving) return
+        val mode = draft
+        saving = true
         scope.launch {
-            AppGraph.repository.updateSettings { it.copy(defaultFriction = mode) }
-            AppGraph.repository.state.value.apps.forEach { app ->
-                AppGraph.repository.updateApp(app.packageName) {
-                    it.copy(friction = mode, interventionMs = mode.waitSeconds * 1000)
-                }
+            try {
+                AppGraph.repository.applyFrictionToAll(mode)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                saving = false
+                Toast.makeText(context, "未能应用干预方式，请重试", Toast.LENGTH_SHORT).show()
+                return@launch
             }
+            val title = options.first { it.mode == mode }.title
+            val message = if (appCount == 0) {
+                "已将「$title」设为默认方式"
+            } else {
+                "「$title」已应用到全部 $appCount 个应用"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            onBack()
         }
-        onBack()
     }
 
     OpalBackground {
@@ -90,55 +112,77 @@ fun FrictionScreen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("干预方式", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
                 Spacer(Modifier.weight(1f))
-                OpalSmallButton(text = "返回", onClick = onBack)
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Spacer(Modifier.height(10.dp))
-            OpalSectionHeader(title = "选择你的暂停方式")
-            Spacer(Modifier.height(6.dp))
-
-            options.forEach { option ->
-                val active = selected == option.mode
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = OpalDimens.OptionHeight)
-                        .clip(RoundedCornerShape(OpalDimens.OptionRadius))
-                        .background(if (active) OpalColors.PanelRaised else OpalColors.Panel)
-                        .border(
-                            1.dp,
-                            if (active) OpalColors.Accent.copy(alpha = 0.44f) else androidx.compose.ui.graphics.Color.Transparent,
-                            RoundedCornerShape(OpalDimens.OptionRadius)
-                        )
-                        .clickableNoRipple(true) {
-                            selected = option.mode
-                            apply(option.mode)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            option.title,
-                            color = OpalColors.Text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Text(option.subtitle, color = OpalColors.Muted, fontSize = 12.sp)
-                    }
-                    Text(
-                        if (active) "✓" else "○",
-                        color = if (active) OpalColors.Accent else OpalColors.Quiet,
-                        fontSize = 15.sp
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
+                OpalSmallButton(text = "返回", onClick = { if (!saving) onBack() })
             }
 
             Spacer(Modifier.height(20.dp))
-            OpalPrimaryButton(text = "保存干预方式", onClick = { apply(selected) })
+            OpalSectionHeader(
+                title = "选择暂停方式",
+                trailing = "当前默认 · ${options.first { it.mode == current }.title}"
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (appCount == 0) "保存后，新添加的应用将默认使用此方式。"
+                else "保存后，当前已选的 $appCount 个应用和以后新增的应用都会使用此方式。",
+                color = OpalColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 20.sp
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Column(Modifier.selectableGroup()) {
+                options.forEach { option ->
+                    val active = draft == option.mode
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = OpalDimens.OptionHeight)
+                            .clip(RoundedCornerShape(OpalDimens.OptionRadius))
+                            .background(if (active) OpalColors.PanelRaised else OpalColors.Panel)
+                            .border(
+                                1.dp,
+                                if (active) OpalColors.Accent.copy(alpha = 0.44f) else Color.Transparent,
+                                RoundedCornerShape(OpalDimens.OptionRadius)
+                            )
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = active
+                            }
+                            .clickableNoRipple(!saving) { draft = option.mode }
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                option.title,
+                                color = OpalColors.Text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            Text(option.subtitle, color = OpalColors.Muted, fontSize = 12.sp)
+                        }
+                        Text(
+                            if (active) "✓" else "○",
+                            modifier = Modifier.clearAndSetSemantics {},
+                            color = if (active) OpalColors.Accent else OpalColors.Quiet,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            OpalPrimaryButton(
+                text = when {
+                    saving -> "正在应用…"
+                    appCount == 0 -> "保存为默认方式"
+                    else -> "应用到全部 $appCount 个应用"
+                },
+                enabled = !saving,
+                onClick = ::save
+            )
             Spacer(Modifier.height(32.dp))
         }
     }

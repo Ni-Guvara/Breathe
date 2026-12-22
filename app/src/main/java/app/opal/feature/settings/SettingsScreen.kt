@@ -20,10 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,9 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import app.opal.AppGraph
+import app.opal.BuildConfig
 import app.opal.core.design.OpalBackground
 import app.opal.core.design.opalEnter
 import app.opal.core.design.OpalCard
@@ -43,9 +38,9 @@ import app.opal.core.design.OpalDivider
 import app.opal.core.design.OpalListRow
 import app.opal.core.design.OpalSmallButton
 import app.opal.core.design.clickableNoRipple
-import app.opal.core.service.OpalPermissions
-import app.opal.feature.intervention.InterventionActivity
-import kotlinx.coroutines.launch
+import app.opal.core.model.ProtectionStatus
+import app.opal.feature.permissions.rememberProtectionStatus
+import app.opal.feature.intervention.PreviewActivity
 
 @Composable
 fun SettingsScreen(
@@ -55,18 +50,15 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val state by AppGraph.repository.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var score by remember { mutableIntStateOf(OpalPermissions.protectionScore(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        score = OpalPermissions.protectionScore(context)
-    }
+    val selectedCount = state.apps.count { it.enabled }
+    val status = rememberProtectionStatus(selectedCount)
 
     OpalBackground {
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = OpalDimens.PageH)
                 .opalEnter()
         ) {
@@ -99,38 +91,30 @@ fun SettingsScreen(
             SettingsGroupTitle("保护")
             OpalCard(contentPadding = 0.dp) {
                 SettingsRow(
-                    title = "系统权限",
-                    subtitle = "${score}/3 项已开启",
-                    action = "检查",
+                    title = "保护权限",
+                    subtitle = when (status) {
+                        ProtectionStatus.NEED_PERMISSION -> "无障碍未开启 · 保护未生效"
+                        ProtectionStatus.DISCONNECTED -> "已授权 · 服务未连接"
+                        ProtectionStatus.NO_APPS -> "服务已连接 · 尚未选择应用"
+                        ProtectionStatus.ACTIVE -> "正在保护 $selectedCount 个应用"
+                    },
+                    action = if (status == ProtectionStatus.NEED_PERMISSION) "去开启" else "检查",
                     onAction = onOpenPermissions
                 )
                 OpalDivider(Modifier.padding(horizontal = 16.dp))
-                OpalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
-                    title = "无障碍服务",
-                    subtitle = "重装后需要重新开启一次",
-                    action = "检查",
-                    onAction = {
-                        context.startActivity(OpalPermissions.accessibilitySettings(context))
-                    }
-                )
-                OpalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow(
-                    title = "测试暂停页",
-                    subtitle = "不动系统，直接看暂停页长什么样",
-                    action = "测试",
-                    onAction = {
-                        val pkg = state.apps.firstOrNull()?.packageName ?: context.packageName
-                        InterventionActivity.startTest(context, pkg)
-                    }
+                    title = "预览暂停页",
+                    subtitle = "用时钟体验当前方式，不打开应用、不计入记录",
+                    action = "预览",
+                    onAction = { PreviewActivity.start(context) }
                 )
             }
 
             SettingsGroupTitle("规则")
             OpalCard(contentPadding = 0.dp) {
                 SettingsRow(
-                    title = "已保护应用",
-                    subtitle = "${state.apps.size} 个应用",
+                    title = "已选应用",
+                    subtitle = "$selectedCount 个应用",
                     action = "管理",
                     onAction = onAddApps
                 )
@@ -159,7 +143,7 @@ fun SettingsScreen(
                 OpalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow("语言", "简体中文", null, null)
                 OpalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow("关于", "breathe · 0.1.0", null, null)
+                SettingsRow("关于", "breathe · ${BuildConfig.VERSION_NAME}", null, null)
             }
 
             Spacer(Modifier.height(32.dp))

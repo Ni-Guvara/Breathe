@@ -40,6 +40,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".feature.intervention.PreviewActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Opal.Intervention" />
+
         <!-- The pause screen. Single instance, invisible in recents: see PRD §5.5 -->
         <activity
             android:name=".feature.intervention.InterventionActivity"
@@ -47,6 +53,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:resizeableActivity="false"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="portrait"
             android:taskAffinity=""
             android:theme="@style/Theme.Opal.Intervention" />

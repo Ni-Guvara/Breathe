@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Opal"
+rootProject.name = "Breathe"
 include(":app")

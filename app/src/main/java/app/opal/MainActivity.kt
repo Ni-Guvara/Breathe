@@ -9,6 +9,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import app.opal.feature.intervention.PreviewActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import app.opal.core.design.OpalTheme
@@ -19,7 +21,10 @@ import app.opal.navigation.OpalNavHost
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         AppGraph.init(this)
         // Retire any legacy polling service; accessibility is bound by the system.
         app.opal.core.service.GuardService.start(this)
@@ -59,6 +64,7 @@ class MainActivity : ComponentActivity() {
         val cmd = intent?.getStringExtra("debug_cmd") ?: return
         val pkg = intent.getStringExtra("debug_pkg") ?: "tv.danmaku.bili"
         when (cmd) {
+            "preview" -> PreviewActivity.start(this)
             "continue" -> {
                 val sec = intent.getIntExtra("debug_sec", 60).coerceIn(10, 300)
                 val deadline = System.currentTimeMillis() + sec * 1000L

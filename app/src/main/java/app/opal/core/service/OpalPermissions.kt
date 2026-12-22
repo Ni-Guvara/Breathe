@@ -42,14 +42,6 @@ object OpalPermissions {
     fun notificationsEnabled(context: Context): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    /** 0..3 for the three protection permissions. */
-    fun protectionScore(context: Context): Int =
-        listOf(
-            usageAccessEnabled(context),
-            accessibilityEnabled(context),
-            overlayEnabled(context)
-        ).count { it }
-
     // ---- intents ----
 
     fun accessibilitySettings(context: Context): Intent =

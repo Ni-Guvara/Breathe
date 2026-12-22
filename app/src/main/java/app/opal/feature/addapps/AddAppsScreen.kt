@@ -133,7 +133,7 @@ fun AddAppsScreen(onDone: () -> Unit) {
 
             LazyColumn(Modifier.weight(1f)) {
                 if (state.apps.isNotEmpty()) {
-                    item { CategoryHeader("已保护 ${state.apps.size} 个应用") }
+                    item { CategoryHeader("已选 ${state.apps.size} 个应用") }
                     item {
                         OpalCard(contentPadding = 0.dp) {
                             state.apps.forEachIndexed { index, app ->

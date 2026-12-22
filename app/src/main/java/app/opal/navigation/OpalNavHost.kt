@@ -22,7 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import android.util.Log
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -74,7 +73,7 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
     val context = LocalContext.current
     // After every reinstall MIUI drops the accessibility binding, so land on the fix screen
     // instead of a home screen that silently does nothing.
-    val startRoute = remember {
+    val startRoute = rememberSaveable {
         if (OpalPermissions.accessibilityEnabled(context)) Routes.HOME else Routes.PERMISSIONS
     }
     val backStack by navController.currentBackStackEntryAsState()
@@ -87,7 +86,8 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
             startDestination = startRoute,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = if (showBar) 92.dp else 0.dp)
+                .then(if (showBar) Modifier.navigationBarsPadding()
+                    .padding(bottom = OpalDimens.BottomBarHeight + 17.dp) else Modifier)
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -110,9 +110,10 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
             composable(Routes.PERMISSIONS) {
                 PermissionsScreen(
                     onBack = { navController.popBackStack() },
+                    hasBack = navController.previousBackStackEntry != null,
                     onFinished = {
                         navController.navigate(Routes.HOME) {
-                            popUpTo(navController.graph.id) { inclusive = true }
+                            popUpTo(Routes.PERMISSIONS) { inclusive = true }
                             launchSingleTop = true
                         }
                     }
@@ -130,7 +131,7 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                         Log.d("OpalNav", "tab click -> $route (current=$current)")
                         runCatching {
                             navController.navigate(route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
+                                popUpTo(Routes.HOME) {
                                     saveState = true
                                 }
                                 launchSingleTop = true

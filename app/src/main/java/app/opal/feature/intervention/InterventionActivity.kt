@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.key
@@ -44,7 +45,10 @@ class InterventionActivity : ComponentActivity() {
         // kill the OEM “card” transition: the pause must appear as a cut, not a slide
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         AppGraph.init(this)
         if (!applyIntent(intent)) {
             finish()
@@ -104,7 +108,7 @@ class InterventionActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // After “我不想进入” the app stays in the background: hold the focus long enough that it
+        // After “返回桌面” the app stays in the background: hold the focus long enough that it
         // cannot silently resume playback behind the launcher.
         MediaPause.resumeSoon(this, if (declined) 6_000L else 900L)
         super.onStop()
@@ -188,16 +192,34 @@ class InterventionActivity : ComponentActivity() {
         const val EXTRA_KIND = "extra_kind"
         const val EXTRA_DURATION_MS = "extra_duration_ms"
         const val EXTRA_STAGE = "extra_stage"
+    }
+}
 
-        /** Opens the pause screen from a foreground context (used by the “测试” row in Settings). */
-        fun startTest(context: Context, packageName: String) {
-            val intent = Intent(context, InterventionActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(EXTRA_PACKAGE, packageName)
-                putExtra(EXTRA_KIND, BlockKind.INTERVENTION.name)
-                putExtra(EXTRA_DURATION_MS, 10_000)
+/** A normal child of Settings. It shares only the UI with a real intervention. */
+class PreviewActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        setContent {
+            OpalTheme {
+                InterventionScreen(
+                    packageName = "",
+                    kind = BlockKind.INTERVENTION,
+                    durationMs = 10_000,
+                    preview = true,
+                    onEnter = { finish() },
+                    onLeave = { finish() }
+                )
             }
-            context.startActivity(intent)
+        }
+    }
+
+    companion object {
+        fun start(context: Context) {
+            context.startActivity(Intent(context, PreviewActivity::class.java))
         }
     }
 }
