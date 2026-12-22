@@ -1,5 +1,12 @@
 package app.opal.navigation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import app.opal.feature.friction.RulesScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,13 +27,11 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import android.util.Log
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -39,9 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.opal.core.service.OpalPermissions
 import app.opal.core.design.OpalColors
 import app.opal.core.design.OpalDimens
-import app.opal.core.design.clickableNoRipple
 import app.opal.feature.addapps.AddAppsScreen
-import app.opal.feature.ai.AiSettingsScreen
 import app.opal.feature.friction.FrictionScreen
 import app.opal.feature.home.HomeScreen
 import app.opal.feature.permissions.PermissionsScreen
@@ -56,7 +58,6 @@ object Routes {
     const val ADD_APPS = "add_apps"
     const val PERMISSIONS = "permissions"
     const val FRICTION = "friction"
-    const val AI = "ai"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -80,14 +81,13 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
     val current = backStack?.destination?.route
     val showBar = current != null && tabs.any { it.route == current }
 
-    Box(Modifier.fillMaxSize().background(OpalColors.Base)) {
+    // The bar takes its measured height. Only the remaining space belongs to the page.
+    Column(Modifier.fillMaxSize().background(OpalColors.Base)
+        .systemBarsPadding().displayCutoutPadding().imePadding()) {
         NavHost(
             navController = navController,
             startDestination = startRoute,
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (showBar) Modifier.navigationBarsPadding()
-                    .padding(bottom = OpalDimens.BottomBarHeight + 17.dp) else Modifier)
+            modifier = Modifier.fillMaxWidth().weight(1f)
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -97,13 +97,19 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                     onOpenFriction = { navController.navigate(Routes.FRICTION) }
                 )
             }
-            composable(Routes.RULES) { FrictionScreen(onBack = { navController.popBackStack() }) }
-            composable(Routes.STATS) { StatsScreen() }
+            composable(Routes.RULES) {
+                RulesScreen(
+                    onAddApps = { navController.navigate(Routes.ADD_APPS) },
+                    onOpenFriction = { navController.navigate(Routes.FRICTION) }
+                )
+            }
+            composable(Routes.STATS) {
+                StatsScreen(onCheckProtection = { navController.navigate(Routes.PERMISSIONS) })
+            }
             composable(Routes.ME) {
                 SettingsScreen(
                     onAddApps = { navController.navigate(Routes.ADD_APPS) },
-                    onOpenPermissions = { navController.navigate(Routes.PERMISSIONS) },
-                    onOpenAi = { navController.navigate(Routes.AI) }
+                    onOpenPermissions = { navController.navigate(Routes.PERMISSIONS) }
                 )
             }
             composable(Routes.ADD_APPS) { AddAppsScreen(onDone = { navController.popBackStack() }) }
@@ -120,7 +126,6 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                 )
             }
             composable(Routes.FRICTION) { FrictionScreen(onBack = { navController.popBackStack() }) }
-            composable(Routes.AI) { AiSettingsScreen(onBack = { navController.popBackStack() }) }
         }
 
         if (showBar) {
@@ -128,22 +133,15 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                 current = current,
                 onSelect = { route ->
                     if (route != current) {
-                        Log.d("OpalNav", "tab click -> $route (current=$current)")
-                        runCatching {
-                            navController.navigate(route) {
-                                popUpTo(Routes.HOME) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }.onFailure { Log.e("OpalNav", "tab navigation failed", it) }
+                        navController.navigate(route) {
+                            popUpTo(Routes.HOME) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = OpalDimens.BottomBarInset, vertical = 17.dp)
+                    .padding(horizontal = OpalDimens.BottomBarInset, vertical = 10.dp)
             )
         }
     }
@@ -170,7 +168,7 @@ private fun OpalBottomBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .size(width = 72.dp, height = 56.dp)
-                    .clickableNoRipple(true) { onSelect(tab.route) },
+                    .selectable(selected, role = Role.Tab) { onSelect(tab.route) },
                 verticalArrangement = Arrangement.Center
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -186,7 +184,7 @@ private fun OpalBottomBar(
                     }
                     Icon(
                         imageVector = tab.icon,
-                        contentDescription = tab.label,
+                        contentDescription = null,
                         tint = if (selected) OpalColors.Accent else OpalColors.Quiet,
                         modifier = Modifier.size(21.dp)
                     )

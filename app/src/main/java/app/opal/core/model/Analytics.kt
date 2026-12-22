@@ -12,7 +12,9 @@ data class AnalyticsTotals(
     val screenMs: Long,
     val opens: Int,
     val pauses: Int,
-    val impulses: Int
+    val impulses: Int,
+    val declined: Int,
+    val continued: Int
 )
 
 data class DayPoint(
@@ -71,6 +73,7 @@ fun aggregateUsage(
     val hours = IntArray(24)
     data class Usage(var screen: Long = 0, var opens: Int = 0, var pauses: Int = 0,
                      var impulses: Int = 0, var declined: Int = 0, var openedDuration: Long = 0)
+    var continued = 0
     val byApp = mutableMapOf<String, Usage>()
     attempts.forEach { record ->
         val start = record.startedAt
@@ -84,7 +87,13 @@ fun aggregateUsage(
                 pausesByDay[day]++
                 app.pauses++
                 // Legacy id=0 rows counted all attempted launches as declined; their choice is unknown.
-                if (record.id != 0L && record.outcome == OpenOutcome.DISMISSED) app.declined++
+                if (record.id != 0L) {
+                    when (record.outcome) {
+                        OpenOutcome.DISMISSED -> app.declined++
+                        OpenOutcome.CONTINUED -> continued++
+                        else -> Unit
+                    }
+                }
             }
             return@forEach
         }
@@ -109,7 +118,8 @@ fun aggregateUsage(
     }.sortedWith(compareByDescending<AppSummary> { it.screenMs }.thenByDescending { it.pauses }.thenBy { it.pkg })
     return AnalyticsSnapshot(
         totals = AnalyticsTotals(days, apps.sumOf { byApp.getValue(it.pkg).declined * maxOf(it.avgDwellMs, 30_000L) },
-            screenByDay.sum(), opensByDay.sum(), pausesByDay.sum(), apps.sumOf { it.impulses }),
+            screenByDay.sum(), opensByDay.sum(), pausesByDay.sum(), apps.sumOf { it.impulses },
+            declined = byApp.values.sumOf { it.declined }, continued = continued),
         daily = List(days) { DayPoint(from.plusDays(it.toLong()), screenByDay[it], opensByDay[it], pausesByDay[it]) },
         hours = hours.toList(),
         apps = apps

@@ -1,5 +1,6 @@
 package app.opal.feature.intervention
 
+import app.opal.core.design.clickableNoRipple
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +63,8 @@ fun InterventionScreen(
     durationMs: Int,
     initialStage: Int = 0,
     preview: Boolean = false,
+    previewMode: FrictionMode? = null,
+    fromSettings: Boolean = false,
     onEnter: (reInterventionSeconds: Int) -> Unit,
     onLeave: () -> Unit
 ) {
@@ -69,7 +72,7 @@ fun InterventionScreen(
     val label = remember(packageName, preview) {
         if (preview) "时钟" else AppGraph.catalog.labelOf(packageName) ?: packageName
     }
-    val friction = if (preview) state.settings.defaultFriction
+    val friction = if (preview) previewMode ?: state.settings.defaultFriction
         else state.apps.firstOrNull { it.packageName == packageName }?.friction ?: state.settings.defaultFriction
     val status = remember(packageName, preview, state.attempts) {
         if (preview) "体验模式 · 不计入记录"
@@ -95,7 +98,8 @@ fun InterventionScreen(
     var replay by remember { mutableIntStateOf(0) }
     var elapsed by remember(packageName, totalMs, replay) { mutableFloatStateOf(0f) }
     val ready by remember(packageName, totalMs, replay) { derivedStateOf { elapsed >= totalMs } }
-    val canContinue = ready && (friction != FrictionMode.WRITE_REASON || reason.trim().length >= 2)
+    val missing = remember(reason) { missingReasonCharacters(reason) }
+    val canContinue = ready && (friction != FrictionMode.WRITE_REASON || missing == 0)
     val focus = LocalFocusManager.current
 
     LaunchedEffect(step, totalMs, replay, packageName, block) {
@@ -150,7 +154,7 @@ fun InterventionScreen(
                     })
                 }
                 step == Step.DURATION -> DurationPicker(seconds) { seconds = it }
-                friction == FrictionMode.WRITE_REASON -> ReasonField(label, reason) { reason = it }
+                friction == FrictionMode.WRITE_REASON -> ReasonField(label, reason, missing) { reason = it }
                 else -> {
                     TimedPause({ elapsed }, totalMs, breathing, kind == BlockKind.RE_INTERVENTION_SHIELD)
                     Spacer(Modifier.height(14.dp))
@@ -167,7 +171,11 @@ fun InterventionScreen(
             Spacer(Modifier.height(12.dp))
         }
         Spacer(Modifier.height(8.dp))
-        OpalPrimaryButton(if (preview) "返回设置" else "返回桌面", onClick = onLeave)
+        OpalPrimaryButton(when {
+            !preview -> "返回桌面"
+            fromSettings -> "返回设置"
+            else -> "返回上一页"
+        }, onClick = onLeave)
         Spacer(Modifier.height(4.dp))
         if (block == null && step != Step.PREVIEW_END) {
             // Capture the step represented by this button so an old click cannot confirm a new step.
@@ -242,7 +250,7 @@ private fun PauseDial(
 }
 
 @Composable
-private fun ReasonField(label: String, reason: String, onChange: (String) -> Unit) {
+private fun ReasonField(label: String, reason: String, missing: Int, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     Text("这次打开 $label 是为了什么？", fontSize = 17.sp, textAlign = TextAlign.Center,
         color = OpalColors.Text)
@@ -263,7 +271,8 @@ private fun ReasonField(label: String, reason: String, onChange: (String) -> Uni
         }
     )
     Spacer(Modifier.height(10.dp))
-    Text(if (reason.trim().length >= 2) "可以继续了" else "至少写 2 个字",
+    Text(if (missing == 0) "可以继续了" else "还差 $missing 个字",
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = OpalColors.Muted, fontSize = 13.sp)
 }
 
@@ -316,5 +325,20 @@ private fun DurationPicker(seconds: Int, onChange: (Int) -> Unit) {
         }
     }
     Spacer(Modifier.height(10.dp))
-    Text("也可滑动圆环，每次调整 30 秒", color = OpalColors.Quiet, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(-STEP_SECONDS, STEP_SECONDS).forEach { delta ->
+            val target = seconds + delta
+            val enabled = target in MIN_SECONDS..MAX_SECONDS
+            val label = if (delta < 0) "减少 30 秒" else "增加 30 秒"
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(OpalColors.Panel)
+                    .semantics { role = Role.Button }
+                    .clickableNoRipple(enabled) { onChange(target) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(label, color = if (enabled) OpalColors.Ice else OpalColors.Quiet, fontSize = 14.sp)
+            }
+        }
+    }
 }

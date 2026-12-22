@@ -1,5 +1,10 @@
 package app.opal.feature.friction
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.opal.feature.intervention.PreviewActivity
+import app.opal.core.design.OpalGhostButton
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,11 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,8 +72,8 @@ fun FrictionScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val appCount = state.apps.size
     val current = state.settings.defaultFriction
-    // Keep edits local to this visit, including when the user leaves via the bottom bar.
-    var draft by remember(current) { mutableStateOf(current) }
+    // Keep edits local to this visit, including preview and rotation.
+    var draft by rememberSaveable(current) { mutableStateOf(current) }
     var saving by remember { mutableStateOf(false) }
 
     fun save() {
@@ -85,7 +87,7 @@ fun FrictionScreen(onBack: () -> Unit) {
                 throw cancelled
             } catch (failure: Exception) {
                 saving = false
-                Toast.makeText(context, "未能应用干预方式，请重试", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "未能应用暂停方式，请重试", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             val title = options.first { it.mode == mode }.title
@@ -104,13 +106,12 @@ fun FrictionScreen(onBack: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
                 .padding(horizontal = OpalDimens.PageH)
                 .opalEnter()
         ) {
             Spacer(Modifier.height(26.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("干预方式", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
+                Text("暂停方式", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
                 Spacer(Modifier.weight(1f))
                 OpalSmallButton(text = "返回", onClick = { if (!saving) onBack() })
             }
@@ -173,7 +174,12 @@ fun FrictionScreen(onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            OpalGhostButton(
+                text = "预览此方式",
+                enabled = !saving,
+                onClick = { PreviewActivity.start(context, draft) }
+            )
+            Spacer(Modifier.height(12.dp))
             OpalPrimaryButton(
                 text = when {
                     saving -> "正在应用…"

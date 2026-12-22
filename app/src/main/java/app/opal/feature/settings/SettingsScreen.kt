@@ -1,16 +1,15 @@
 package app.opal.feature.settings
 
+import app.opal.feature.ai.LocalKeyRemoval
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,8 +34,6 @@ import app.opal.core.design.OpalColors
 import app.opal.core.design.OpalDimens
 import app.opal.core.design.OpalDivider
 import app.opal.core.design.OpalListRow
-import app.opal.core.design.OpalSmallButton
-import app.opal.core.design.clickableNoRipple
 import app.opal.core.model.ProtectionStatus
 import app.opal.feature.permissions.rememberProtectionStatus
 import app.opal.feature.intervention.PreviewActivity
@@ -46,7 +42,6 @@ import app.opal.feature.intervention.PreviewActivity
 fun SettingsScreen(
     onAddApps: () -> Unit,
     onOpenPermissions: () -> Unit,
-    onOpenAi: () -> Unit
 ) {
     val context = LocalContext.current
     val state by AppGraph.repository.state.collectAsState()
@@ -57,12 +52,11 @@ fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = OpalDimens.PageH)
                 .opalEnter()
         ) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(20.dp))
             Text("设置", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
 
             Spacer(Modifier.height(18.dp))
@@ -77,13 +71,13 @@ fun SettingsScreen(
                             .background(OpalColors.Accent.copy(alpha = 0.10f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("O", color = OpalColors.Accent, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                        Text("b", color = OpalColors.Accent, fontSize = 20.sp, fontWeight = FontWeight.Medium)
                     }
                     Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("我的 breathe", color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(3.dp))
-                        Text("本地数据 · 不上传内容", color = OpalColors.Muted, fontSize = 12.sp)
+                        Text("使用记录保存在本机", color = OpalColors.Muted, fontSize = 12.sp)
                     }
                 }
             }
@@ -106,7 +100,7 @@ fun SettingsScreen(
                     title = "预览暂停页",
                     subtitle = "用时钟体验当前方式，不打开应用、不计入记录",
                     action = "预览",
-                    onAction = { PreviewActivity.start(context) }
+                    onAction = { PreviewActivity.start(context, fromSettings = true) }
                 )
             }
 
@@ -118,29 +112,14 @@ fun SettingsScreen(
                     action = "管理",
                     onAction = onAddApps
                 )
-                OpalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow(
-                    title = "保护时间",
-                    subtitle = if (state.schedules.isEmpty()) "尚未设置" else "${state.schedules.size} 条时段",
-                    action = null,
-                    onAction = null
-                )
             }
 
-            SettingsGroupTitle("AI 分析")
-            OpalCard(contentPadding = 0.dp) {
-                SettingsRow(
-                    title = "DeepSeek 分析",
-                    subtitle = if (state.settings.aiApiKey.isBlank()) "未配置 · 填入 API Key 后启用" else "已配置 · 生成行为分析",
-                    action = "设置",
-                    onAction = onOpenAi
-                )
+            if (state.settings.aiApiKey.isNotEmpty()) {
+                SettingsGroupTitle("本机数据")
+                LocalKeyRemoval()
             }
-
             SettingsGroupTitle("通用")
             OpalCard(contentPadding = 0.dp) {
-                SettingsRow("通知与提醒", "仅推送重要信息", null, null)
-                OpalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow("语言", "简体中文", null, null)
                 OpalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow("关于", "breathe · ${BuildConfig.VERSION_NAME}", null, null)
@@ -150,9 +129,6 @@ fun SettingsScreen(
         }
     }
 }
-
-private val ColorTrackOn = androidx.compose.ui.graphics.Color(0xFF4969AD)
-private val ColorTrackOff = androidx.compose.ui.graphics.Color(0xFF43565E)
 
 @Composable
 private fun SettingsGroupTitle(title: String) {
@@ -178,10 +154,8 @@ private fun SettingsRow(
         modifier = Modifier.padding(horizontal = 16.dp),
         onClick = onAction,
         trailing = {
-            if (action != null) {
-                OpalSmallButton(text = action, onClick = { onAction?.invoke() }, accent = false)
-            } else {
-                Text("›", color = OpalColors.Quiet, fontSize = 18.sp)
+            if (action != null && onAction != null) {
+                Text(action + " ›", color = OpalColors.Ice, fontSize = 13.sp)
             }
         }
     )

@@ -1,5 +1,6 @@
 package app.opal.feature.intervention
 
+import app.opal.core.model.FrictionMode
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -195,7 +196,7 @@ class InterventionActivity : ComponentActivity() {
     }
 }
 
-/** A normal child of Settings. It shares only the UI with a real intervention. */
+/** Previews can show a draft without committing rules or triggering a real intervention. */
 class PreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -210,6 +211,8 @@ class PreviewActivity : ComponentActivity() {
                     kind = BlockKind.INTERVENTION,
                     durationMs = 10_000,
                     preview = true,
+                    previewMode = FrictionMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) },
+                    fromSettings = intent.getBooleanExtra(FROM_SETTINGS, false),
                     onEnter = { finish() },
                     onLeave = { finish() }
                 )
@@ -218,8 +221,13 @@ class PreviewActivity : ComponentActivity() {
     }
 
     companion object {
-        fun start(context: Context) {
-            context.startActivity(Intent(context, PreviewActivity::class.java))
+        private const val MODE = "preview_mode"
+        private const val FROM_SETTINGS = "from_settings"
+
+        fun start(context: Context, mode: FrictionMode? = null, fromSettings: Boolean = false) {
+            context.startActivity(Intent(context, PreviewActivity::class.java)
+                .putExtra(MODE, mode?.name)
+                .putExtra(FROM_SETTINGS, fromSettings))
         }
     }
 }

@@ -29,4 +29,20 @@ class PauseTimingTest {
         assertEquals(300, secondsAt(1f, -100f, 100f, 300))
         assertEquals(60, secondsAt(1f, -100f, 100f, 60))
     }
+
+    @Test fun purposeUsesCharactersNotWhitespaceOrUtf16Units() {
+        assertEquals(2, missingReasonCharacters("  \t\u200B\u3000"))
+        assertEquals(1, missingReasonCharacters("  查 "))
+        assertEquals(1, missingReasonCharacters("😀"))
+        assertEquals(1, missingReasonCharacters("e\u0301"))
+        assertEquals(0, missingReasonCharacters("查  票"))
+        assertEquals(0, missingReasonCharacters("ab"))
+    }
+
+    @Test fun allDurationMidpointsRoundUpWithinTheAllowedRange() {
+        for (base in 60 until 300 step 30) {
+            assertEquals(base, snapSeconds(base + 14.99f))
+            assertEquals(base + 30, snapSeconds(base + 15f))
+        }
+    }
 }

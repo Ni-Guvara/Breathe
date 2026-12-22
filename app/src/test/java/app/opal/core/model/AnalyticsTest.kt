@@ -39,6 +39,8 @@ class AnalyticsTest {
         )
         val report = aggregateUsage(records, 1, ZoneOffset.UTC, today)
         assertEquals(4, report.totals.pauses)
+        assertEquals(1, report.totals.declined)
+        assertEquals(1, report.totals.continued)
         assertEquals(1, report.totals.opens)
         assertEquals(2_300L, report.totals.screenMs)
         assertEquals(30_000L, report.totals.savedMs)

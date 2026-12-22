@@ -1,5 +1,8 @@
 package app.opal.feature.home
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import app.opal.core.design.formatDuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,11 +19,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -86,12 +86,11 @@ fun HomeScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = OpalDimens.PageH)
                 .opalEnter()
         ) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(20.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -102,27 +101,26 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(18.dp))
 
-            when (status) {
-                ProtectionStatus.NEED_PERMISSION -> SetupCard(
-                    title = if (managed.isEmpty()) "保护还未开启" else "已选 ${managed.size} 个应用，保护还未开启",
+            when {
+                managed.isEmpty() -> Unit
+                status == ProtectionStatus.NEED_PERMISSION -> SetupCard(
+                    title = "已选 ${managed.size} 个应用，保护还未开启",
                     detail = "开启无障碍服务后，breathe 才能在你打开所选应用时显示暂停页。",
                     action = "开启无障碍服务",
                     onClick = onOpenPermissions
                 )
-                ProtectionStatus.DISCONNECTED -> SetupCard(
+                status == ProtectionStatus.DISCONNECTED -> SetupCard(
                     title = "无障碍服务未连接",
                     detail = "已获得授权，但暂时无法显示暂停页。若服务一直未连接，请检查系统设置。",
                     action = "检查无障碍服务",
                     onClick = onOpenPermissions
                 )
-                ProtectionStatus.NO_APPS -> OpalLiveLabel("无障碍服务已连接")
-                ProtectionStatus.ACTIVE -> summary?.let { SavingsOverview(it) }
+                active -> summary?.let { SavingsOverview(it) }
             }
 
-            Spacer(Modifier.height(16.dp))
             if (managed.isEmpty()) {
                 OpalRuleCard(onClick = onAddApps) {
-                    Text("选择想少打开的应用", color = OpalColors.Text, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                    Text("选择要暂停的应用", color = OpalColors.Text, fontSize = 19.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "先选一个你常常不自觉点开的应用。之后可以随时添加或移除。",
@@ -133,6 +131,7 @@ fun HomeScreen(
                     Text("添加应用  ›", color = OpalColors.Ice, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
             } else {
+                Spacer(Modifier.height(16.dp))
                 OpalSectionHeader(title = "暂停方式", action = "管理应用", onAction = onAddApps)
                 Spacer(Modifier.height(4.dp))
                 OpalRuleCard(onClick = onOpenFriction) {
@@ -145,11 +144,6 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text("更改 ›", color = OpalColors.Ice, fontSize = 13.sp)
-                    }
-                    val scheduleCount = state.schedules.count { it.enabled }
-                    if (scheduleCount > 0) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("$scheduleCount 条保护时段", color = OpalColors.Muted, fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(15.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -168,7 +162,7 @@ fun HomeScreen(
             }
 
             val paused = summary?.paused.orEmpty()
-            if ((active && summary != null) || paused.isNotEmpty()) {
+            if (paused.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 OpalSectionHeader(title = "今天的暂停", action = "查看统计", onAction = onOpenStats)
                 Spacer(Modifier.height(2.dp))
@@ -199,6 +193,14 @@ private fun SetupCard(title: String, detail: String, action: String, onClick: ()
 @Composable
 private fun SavingsOverview(summary: HomeSummary) {
     val daily = summary.daily
+    if (daily.pauses == 0 && daily.opens == 0 && daily.screenMs == 0L) {
+        OpalCard {
+            Text("今天还没有使用记录", color = OpalColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            Text("打开已选应用后，这里会显示暂停次数和你的选择。", color = OpalColors.Muted, fontSize = 13.sp)
+        }
+        return
+    }
     val duration = formatDuration(daily.savedMs)
     Column(
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
@@ -226,8 +228,8 @@ private fun SavingsOverview(summary: HomeSummary) {
     OpalDivider()
     OpalStatLine(
         first = "今日暂停" to "${daily.pauses}次",
-        second = "今日打开" to "${daily.opens}次",
-        third = "受管应用时长" to formatDuration(daily.screenMs)
+        second = "主动放弃" to "${daily.declined}次",
+        third = "受管应用使用时长" to formatDuration(daily.screenMs)
     )
     OpalDivider()
     Spacer(Modifier.height(12.dp))
@@ -251,15 +253,6 @@ private fun SavingsOverview(summary: HomeSummary) {
 @Composable
 private fun PausedApps(paused: List<PausedApp>) {
     var showAll by remember { mutableStateOf(false) }
-    if (paused.isEmpty()) {
-        OpalCard {
-            Text("今天还没有暂停记录", color = OpalColors.Text, fontSize = 14.sp)
-            Spacer(Modifier.height(4.dp))
-            Text("打开一个已选应用，试试暂停页。", color = OpalColors.Muted, fontSize = 12.sp)
-        }
-        return
-    }
-
     val visible = if (showAll) paused else paused.take(3)
     OpalCard(contentPadding = 0.dp) {
         visible.forEachIndexed { index, item ->
@@ -305,15 +298,6 @@ private fun frictionHeadline(mode: FrictionMode): String = when (mode) {
     FrictionMode.WAIT_10S -> "打开前等待 10 秒"
     FrictionMode.BREATHING -> "打开前先呼吸"
     FrictionMode.WRITE_REASON -> "打开前写下理由"
-}
-
-internal fun formatDuration(ms: Long): String {
-    if (ms <= 0) return "0秒"
-    if (ms < 1_000) return "<1秒"
-    if (ms < 60_000) return "${ms / 1000}秒"
-    val minutes = ms / 60_000
-    val hours = minutes / 60
-    return if (hours > 0) "${hours}小时${minutes % 60}分" else "${minutes}分钟"
 }
 
 private data class PausedApp(

@@ -50,4 +50,19 @@ class FrictionUpdateTest {
 
         assertEquals(before.copy(settings = before.settings.copy(defaultFriction = FrictionMode.WAIT_10S)), after)
     }
+
+    @Test fun removingAnAppClearsOnlyItsLiveTimersAndPreservesHistory() {
+        val before = OpalState(
+            apps = listOf(ManagedApp("a", "A"), ManagedApp("b", "B")),
+            attempts = listOf(OpenAttempt(packageName = "a", startedAt = 100)),
+            lastOpenAt = mapOf("a" to 100L, "b" to 200L),
+            reInterventionAt = mapOf("a" to 500L, "b" to 600L)
+        )
+        val after = before.withoutApp("a")
+        assertEquals(listOf("b"), after.apps.map { it.packageName })
+        assertEquals(before.attempts, after.attempts)
+        assertEquals(mapOf("b" to 200L), after.lastOpenAt)
+        assertEquals(mapOf("b" to 600L), after.reInterventionAt)
+        assertEquals(after, after.withoutApp("a"))
+    }
 }

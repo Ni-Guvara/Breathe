@@ -50,6 +50,13 @@ data class OpalState(
     fun lastOpen(pkg: String): Long? = lastOpenAt[pkg]
 }
 
+// Forget live timers, but keep past decisions and session history.
+internal fun OpalState.withoutApp(pkg: String): OpalState = copy(
+    apps = apps.filterNot { it.packageName == pkg },
+    lastOpenAt = lastOpenAt - pkg,
+    reInterventionAt = reInterventionAt - pkg
+)
+
 internal fun OpalState.withFriction(mode: FrictionMode): OpalState = copy(
     settings = settings.copy(defaultFriction = mode),
     apps = apps.map { it.copy(friction = mode, interventionMs = mode.waitSeconds * 1000) }
@@ -144,7 +151,7 @@ class OpalRepository(context: Context) {
     }
 
     suspend fun removeApp(pkg: String) {
-        update { it.copy(apps = it.apps.filterNot { a -> a.packageName == pkg }) }
+        update { it.withoutApp(pkg) }
     }
 
     suspend fun updateApp(pkg: String, transform: (ManagedApp) -> ManagedApp) {

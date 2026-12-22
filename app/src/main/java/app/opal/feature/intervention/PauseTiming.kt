@@ -31,3 +31,22 @@ internal fun remainingSeconds(elapsedMs: Float, totalMs: Int, breathing: Boolean
     val end = if (breathing && elapsedMs < INHALE_MS) INHALE_MS else totalMs
     return ceil((end - elapsedMs).coerceAtLeast(0f) / 1000f).toInt()
 }
+
+// Count visible character clusters, not UTF-16 units or whitespace.
+internal fun missingReasonCharacters(value: String): Int {
+    val chars = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+    chars.setText(value)
+    var missing = 2
+    var start = chars.first()
+    while (missing > 0) {
+        val end = chars.next()
+        if (end == java.text.BreakIterator.DONE) break
+        val point = value.codePointAt(start)
+        if (!Character.isSpaceChar(point) && !Character.isWhitespace(point) &&
+            !Character.isISOControl(point) && Character.getType(point) != Character.FORMAT.toInt()) {
+            missing--
+        }
+        start = end
+    }
+    return missing
+}
