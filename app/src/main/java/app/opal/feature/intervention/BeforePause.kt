@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -50,7 +49,7 @@ internal fun PauseFlow(
         BackHandler { onLeave() }
         Column(Modifier.fillMaxSize().background(OpalColors.Base).systemBarsPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            SunFace()
+            WaveMark()
             Text("保护设置读取失败，请重新打开 breathe", color = OpalColors.Text,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 22.dp))
             OpalPrimaryButton(if (preview) "退出预览" else "返回桌面", onLeave)
@@ -60,7 +59,7 @@ internal fun PauseFlow(
     if (!ready) {
         BackHandler { onLeave() }
         Box(Modifier.fillMaxSize().background(OpalColors.Base), contentAlignment = Alignment.Center) {
-            SunFace()
+            WaveMark()
         }
         return
     }
@@ -109,48 +108,53 @@ internal fun PauseFlow(
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Wordmark()
-            OpalChip(if (preview) "预览" else if (offer) "打开前" else "给自己的话")
+            Text(if (preview) "预览" else if (offer) "打开前" else "给自己的话",
+                color = OpalColors.Lime, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (offer) {
-                SunHero(Modifier.fillMaxWidth().height(196.dp))
-                Spacer(Modifier.height(16.dp))
-                Text("换个去处？", Modifier.semantics { heading() }, color = OpalColors.Text,
-                    fontWeight = FontWeight.Black, fontSize = 35.sp, letterSpacing = (-1).sp)
-                Spacer(Modifier.height(24.dp))
-                RouteRibbon(app, Modifier.background(OpalColors.PanelRaised, RoundedCornerShape(28.dp))
-                    .padding(vertical = 8.dp, horizontal = 6.dp))
-            } else {
-                val message = rule.displayMessage
-                val standard = message == DEFAULT_PRELUDE_MESSAGE
-                SunHero(Modifier.fillMaxWidth().height(if (message.length > 24) 116.dp else 158.dp), wink = true)
-                Spacer(Modifier.height(16.dp))
-                val size = when {
-                    message.length > 40 -> 23
-                    message.length > 16 -> 29
-                    else -> 38
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val available = maxHeight
+            val heroHeight = (maxWidth * .70f).coerceAtMost(available * .52f).coerceIn(134.dp, 294.dp)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = available)
+                    .padding(vertical = 18.dp)
+            ) {
+                Spacer(Modifier.weight(1f))
+                if (offer) {
+                    NightTitle("切换频道？", fontSize = 43.sp)
+                    Spacer(Modifier.height(12.dp))
+                    WaveHero(Modifier.fillMaxWidth().height(heroHeight), arrow = true)
+                    Spacer(Modifier.height(18.dp))
+                    RouteRibbon(app)
+                } else {
+                    val message = rule.displayMessage
+                    val standard = message == DEFAULT_PRELUDE_MESSAGE
+                    val size = when {
+                        message.length > 40 -> 24
+                        message.length > 16 -> 30
+                        else -> 40
+                    }
+                    if (message.length <= 16) {
+                        NightTitle(if (standard) message.replace("！", "！\n").trimEnd() else message,
+                            fontSize = size.sp)
+                    } else {
+                        Text(message, Modifier.semantics { heading() }, color = OpalColors.Text,
+                            fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size * 1.38f).sp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    WaveHero(Modifier.fillMaxWidth().height(if (message.length > 24) 112.dp else heroHeight * .80f))
+                    Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(app.packageName, app.label, 30.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = OpalColors.Muted)
+                    }
                 }
-                Text(
-                    if (standard) message.replace("！", "！\n").trimEnd() else message,
-                    Modifier.semantics { heading() }, textAlign = TextAlign.Center,
-                    color = OpalColors.Text, fontSize = size.sp, lineHeight = (size * 1.3f).sp,
-                    fontWeight = FontWeight.Black
-                )
-                Spacer(Modifier.height(22.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app.packageName, app.label, 26.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = 16.sp, color = OpalColors.Muted)
-                }
+                Spacer(Modifier.weight(2f))
             }
         }
         val exitLabel = if (preview) "退出预览" else "返回桌面"
-        OpalPrimaryButton(if (offer) "去 $destination" else exitLabel, onClick = {
+        OpalPrimaryButton(if (offer) "去 $destination" else exitLabel, showArrow = offer, onClick = {
             if (!leaving && !passed) {
                 if (!offer || preview) {
                     if (offer) Toast.makeText(context, "仅预览，未打开应用", Toast.LENGTH_SHORT).show()

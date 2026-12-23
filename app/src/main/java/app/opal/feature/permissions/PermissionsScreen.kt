@@ -46,7 +46,8 @@ import app.opal.core.design.OpalListRow
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalSmallButton
 import app.opal.core.design.OpalRuleCard
-import app.opal.core.design.SunFace
+import app.opal.core.design.NightTitle
+import app.opal.core.design.WaveMark
 import app.opal.core.design.opalEnter
 import app.opal.core.model.ProtectionStatus
 import app.opal.core.model.protectionStatus
@@ -87,7 +88,7 @@ fun PermissionsScreen(
                 .opalEnter()
         ) {
             Spacer(Modifier.height(OpalDimens.PageTop))
-            Text("保护权限", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
+            NightTitle("保护权限")
             Spacer(Modifier.height(18.dp))
 
             OpalRuleCard {
@@ -95,8 +96,6 @@ fun PermissionsScreen(
                     modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SunFace(modifier = Modifier.size(48.dp))
-                    Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("无障碍服务", color = OpalColors.Muted, fontSize = 13.sp)
                         Spacer(Modifier.height(3.dp))
@@ -107,16 +106,18 @@ fun PermissionsScreen(
                                 ProtectionStatus.NO_APPS -> "已连接，待添加应用"
                                 ProtectionStatus.ACTIVE -> "已连接，保护 $appCount 个应用"
                             },
-                            color = if (ready) OpalColors.Text else OpalColors.Accent,
-                            fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp
+                            color = if (ready) OpalColors.Lime else OpalColors.Text,
+                            fontWeight = FontWeight.Black, fontSize = 19.sp, lineHeight = 25.sp
                         )
                     }
+                    Spacer(Modifier.size(12.dp))
+                    WaveMark(Modifier.size(width = 77.dp, height = 54.dp))
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     when (status) {
-                        ProtectionStatus.NEED_PERMISSION -> "在系统无障碍设置中开启「$serviceName」，再回到这里。"
-                        ProtectionStatus.DISCONNECTED -> "刚开启请稍等。仍未连接？在系统设置中关闭「$serviceName」后重新开启。"
+                        ProtectionStatus.NEED_PERMISSION -> "在系统无障碍设置中开启「$serviceName」，再返回。"
+                        ProtectionStatus.DISCONNECTED -> "刚开启请稍等。仍未连接时，重启「$serviceName」。"
                         ProtectionStatus.NO_APPS -> "到「概览」添加要暂停的应用。"
                         ProtectionStatus.ACTIVE -> "打开已选应用，试试暂停页。"
                     },
@@ -126,7 +127,7 @@ fun PermissionsScreen(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                "breathe 通过无障碍服务识别当前应用，打开所选应用时显示暂停页。不采集输入或聊天内容，可随时在系统设置中关闭。",
+                "breathe 通过无障碍服务识别当前应用，按需显示暂停页。不采集输入或聊天内容，可随时在系统设置中关闭。",
                 modifier = Modifier.padding(horizontal = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = OpalColors.Muted
@@ -164,7 +165,7 @@ fun PermissionsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            Text("后台运行", style = MaterialTheme.typography.titleMedium, color = OpalColors.Text)
+            NightTitle("后台运行", fontSize = 21.sp)
             Spacer(Modifier.height(10.dp))
             BackgroundHelp()
             Spacer(Modifier.height(OpalDimens.CardGap))
@@ -185,7 +186,7 @@ private fun BackgroundHelp() {
         if (MiuiCompat.isMiui) {
             OpalListRow(
                 title = "小米后台权限",
-                subtitle = "暂停页没出现？请手动核对「后台弹出界面」和「自启动」，这里无法读取状态。",
+                subtitle = "未出现暂停页时，请手动检查「后台弹出界面」和「自启动」。",
                 modifier = Modifier.padding(horizontal = 16.dp),
                 trailing = {
                     OpalSmallButton(text = "去核对", onClick = {
@@ -199,8 +200,8 @@ private fun BackgroundHelp() {
         }
         OpalListRow(
             title = "电池优化",
-            subtitle = if (exempt) "已忽略电池优化。若保护中断，请检查无障碍服务。"
-            else "服务经常断开时，可尝试忽略电池优化。",
+            subtitle = if (exempt) "已忽略。若保护中断，请检查无障碍服务。"
+            else "服务常断开时，可尝试忽略电池优化。",
             modifier = Modifier.padding(horizontal = 16.dp),
             trailing = {
                 if (!exempt) {

@@ -1,8 +1,8 @@
 package app.opal.feature.intervention
 
 import app.opal.core.design.Wordmark
-import app.opal.core.design.SunFace
-import app.opal.core.design.SunHero
+import app.opal.core.design.NightTitle
+import app.opal.core.design.WaveHero
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.opal.core.design.clickableNoRipple
 import androidx.activity.compose.BackHandler
@@ -157,7 +157,7 @@ fun InterventionScreen(
             Spacer(Modifier.height(18.dp))
             when {
                 block != null -> {
-                    SunHero(Modifier.fillMaxWidth().height(192.dp), wink = true)
+                    WaveHero(Modifier.fillMaxWidth().height(192.dp))
                     Spacer(Modifier.height(16.dp))
                     Text(block, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = OpalColors.Text)
                 }
@@ -228,13 +228,12 @@ private fun TimedPause(elapsed: () -> Float, totalMs: Int, breathing: Boolean, r
     val progress = (ms / totalMs).coerceIn(0f, 1f)
     val inhale = if (breathing) ((1 - cos(2 * PI * progress)) / 2).toFloat() else 0f
     if (reminder) Text("使用时间到了", fontSize = 15.sp, color = OpalColors.Accent)
-    SunHero(Modifier.fillMaxWidth().height(233.dp), breath = inhale)
-    Spacer(Modifier.height(10.dp))
-    Text(title, fontWeight = FontWeight.Black, fontSize = 36.sp, color = OpalColors.Text,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    NightTitle(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 43.sp)
     Spacer(Modifier.height(12.dp))
-    Box(Modifier.width(154.dp).height(7.dp).clip(CircleShape).background(OpalColors.PanelRaised)) {
-        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(OpalColors.Sun, CircleShape))
+    WaveHero(Modifier.fillMaxWidth().height(232.dp), breath = if (breathing && !done) inhale else null)
+    Spacer(Modifier.height(24.dp))
+    Box(Modifier.width(178.dp).height(5.dp).clip(CircleShape).background(OpalColors.Track)) {
+        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(OpalColors.Lime, CircleShape))
     }
     if (breathing && !done) {
         Spacer(Modifier.height(10.dp))
@@ -254,7 +253,7 @@ private fun PauseDial(
                 Text(caption, color = OpalColors.Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(title, fontSize = if (title.length > 5) 22.sp else 28.sp,
-                    fontWeight = FontWeight.SemiBold, color = OpalColors.Text,
+                    fontWeight = FontWeight.Black, color = OpalColors.Lime,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Spacer(Modifier.height(6.dp))
                 Text(note, fontSize = 13.sp, color = OpalColors.Muted)
@@ -266,7 +265,7 @@ private fun PauseDial(
 @Composable
 private fun ReasonField(label: String, reason: String, missing: Int, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    SunFace(Modifier.size(100.dp), wink = true)
+    WaveHero(Modifier.fillMaxWidth().height(128.dp))
     Spacer(Modifier.height(12.dp))
     Text("想用 $label 做什么？", fontSize = 17.sp, textAlign = TextAlign.Center,
         color = OpalColors.Text)
@@ -330,13 +329,14 @@ private fun DurationPicker(seconds: Int, onChange: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(1, 3, 5).forEach { minutes ->
             val active = seconds == minutes * 60
-            val shape = RoundedCornerShape(28.dp)
+            val shape = RoundedCornerShape(13.dp)
             Box(Modifier.weight(1f).height(50.dp).clip(shape)
-                .background(if (active) OpalColors.RuleStart else OpalColors.Panel)
+                .background(if (active) OpalColors.Lime else OpalColors.Panel)
                 .border(1.dp, if (active) OpalColors.Ice else Color.Transparent, shape)
                 .selectable(active, role = Role.RadioButton, onClick = { onChange(minutes * 60) }),
                 contentAlignment = Alignment.Center) {
-                Text("$minutes 分钟", fontSize = 15.sp, color = OpalColors.Text)
+                Text("$minutes 分钟", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    color = if (active) OpalColors.PrimaryInk else OpalColors.Text)
             }
         }
     }

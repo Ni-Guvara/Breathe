@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="opal_bg">#FFF5DF</color>
-    <color name="opal_panel">#FFFCF4</color>
-    <color name="opal_text">#201B17</color>
-    <color name="opal_muted">#635143</color>
-    <color name="opal_accent">#A53212</color>
-    <color name="opal_ice">#8C2F12</color>
+    <color name="opal_bg">#131019</color>
+    <color name="opal_panel">#211D2A</color>
+    <color name="opal_text">#FFFBF9</color>
+    <color name="opal_muted">#D0C9DC</color>
+    <color name="opal_accent">#CCFF52</color>
+    <color name="opal_ice">#CCFF52</color>
 </resources>

@@ -1,5 +1,6 @@
 package app.opal.core.design
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -67,7 +68,7 @@ fun OpalRing(
             if (p > 0f) {
                 rotate(-90f, pivot = center) {
                     drawArc(
-                        color = OpalColors.Sun,
+                        brush = Brush.sweepGradient(listOf(OpalColors.Violet, OpalColors.Pink, OpalColors.Violet)),
                         startAngle = 0f,
                         sweepAngle = 360f * p,
                         useCenter = false,
@@ -81,7 +82,7 @@ fun OpalRing(
                     center.x + (radius * cos(rad)).toFloat(),
                     center.y + (radius * sin(rad)).toFloat()
                 )
-                drawCircle(color = OpalColors.Text, radius = stroke * 0.82f, center = dot)
+                drawCircle(color = OpalColors.Lime, radius = stroke * 0.82f, center = dot)
             }
         }
         content()

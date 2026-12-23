@@ -18,7 +18,6 @@ import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.PauseCircleOutline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +46,8 @@ import app.opal.core.design.OpalDimens
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalSmallButton
 import app.opal.core.design.RouteRibbon
-import app.opal.core.design.SunFace
+import app.opal.core.design.NightTitle
+import app.opal.core.design.WaveMark
 import app.opal.core.design.opalEnter
 import app.opal.core.model.DEFAULT_PRELUDE_MESSAGE
 import app.opal.core.model.FrictionMode
@@ -113,8 +114,7 @@ internal fun PreludeEditor(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("打开前", style = MaterialTheme.typography.headlineMedium,
-                                modifier = Modifier.weight(1f), color = OpalColors.Text)
+                            NightTitle("打开前", Modifier.weight(1f))
                             OpalSmallButton("返回", onClick = { leave() })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -131,7 +131,7 @@ internal fun PreludeEditor(
                         when (mode) {
                             PreludeMode.NONE -> OpalCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SunFace(modifier = Modifier.size(56.dp))
+                                    WaveMark(Modifier.size(72.dp, 56.dp))
                                     Spacer(Modifier.width(14.dp))
                                     Text(when (source.friction) {
                                         FrictionMode.BREATHING -> "深呼吸，再决定。"
@@ -189,7 +189,7 @@ private fun PreludeChoices(mode: PreludeMode, select: (PreludeMode) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         for (item in PreludeMode.entries) {
             val active = mode == item
-            val ink = if (active) OpalColors.Text else OpalColors.Muted
+            val ink = if (active) OpalColors.PrimaryInk else OpalColors.Muted
             val (icon, label) = when (item) {
                 PreludeMode.NONE -> Icons.Outlined.PauseCircleOutline to "照常暂停"
                 PreludeMode.REDIRECT -> Icons.AutoMirrored.Outlined.AltRoute to "换个应用"
@@ -197,14 +197,15 @@ private fun PreludeChoices(mode: PreludeMode, select: (PreludeMode) -> Unit) {
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(OpalDimens.OptionRadius))
-                    .background(if (active) OpalColors.Gold else OpalColors.Panel)
+                    .background(if (active) OpalColors.Lime else OpalColors.Panel)
                     .selectable(active, role = Role.RadioButton, onClick = { select(item) })
                     .padding(horizontal = 4.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(25.dp), tint = ink)
                 Spacer(Modifier.height(8.dp))
-                Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center)
             }
         }
     }
@@ -215,7 +216,7 @@ private fun NoteEditor(message: String, update: (String) -> Unit) {
     OpalCard {
         Row(Modifier.fillMaxWidth().heightIn(min = OpalDimens.TouchMin),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("打开时显示", modifier = Modifier.weight(1f), color = OpalColors.Muted, fontSize = 13.sp)
+            Text("打开时显示", modifier = Modifier.weight(1f), color = OpalColors.Muted, fontSize = 14.sp)
             if (message.isNotEmpty()) {
                 TextButton(onClick = { update("") }) {
                     Text("恢复默认", fontSize = 13.sp, color = OpalColors.Ice)
@@ -237,7 +238,7 @@ private fun NoteEditor(message: String, update: (String) -> Unit) {
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().heightIn(min = 98.dp)) {
                     if (message.isBlank()) Text(DEFAULT_PRELUDE_MESSAGE, fontSize = 23.sp,
-                        lineHeight = 31.sp, fontWeight = FontWeight.Bold, color = OpalColors.Ice)
+                        lineHeight = 31.sp, fontWeight = FontWeight.Black, color = OpalColors.Pink)
                     inner()
                 }
             }
@@ -272,8 +273,7 @@ private fun DestinationPicker(
             if (!compact) {
                 Spacer(Modifier.height(20.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("换到哪里？", style = MaterialTheme.typography.headlineMedium,
-                        color = OpalColors.Text, modifier = Modifier.weight(1f))
+                    NightTitle("换到哪里？", Modifier.weight(1f), fontSize = 32.sp)
                     OpalSmallButton("返回", onClick = onBack)
                 }
                 Spacer(Modifier.height(16.dp))

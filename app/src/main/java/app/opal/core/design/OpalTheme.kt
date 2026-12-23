@@ -1,10 +1,11 @@
 package app.opal.core.design
 
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -13,12 +14,14 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
-private val OpalColorScheme = lightColorScheme(
+private val OpalColorScheme = darkColorScheme(
     primary = OpalColors.Accent,
     onPrimary = OpalColors.PrimaryInk,
-    secondary = OpalColors.Ice,
+    secondary = OpalColors.Pink,
     onSecondary = OpalColors.Base,
-    tertiary = OpalColors.Amber,
+    secondaryContainer = OpalColors.PanelRaised,
+    onSecondaryContainer = OpalColors.Text,
+    tertiary = OpalColors.Violet,
     onTertiary = OpalColors.Base,
     background = OpalColors.Base,
     onBackground = OpalColors.Text,
@@ -48,8 +51,9 @@ private fun opalTypography(): Typography {
             fontFamily = sans,
             fontWeight = FontWeight.Black,
             fontSize = OpalType.Title,
+            textGeometricTransform = TextGeometricTransform(skewX = -.18f),
             letterSpacing = OpalType.TitleTracking.em,
-            lineHeight = 39.sp
+            lineHeight = 43.sp
         ),
         titleMedium = TextStyle(
             fontFamily = sans,
@@ -82,9 +86,9 @@ private fun opalTypography(): Typography {
 private fun opalShapes(): Shapes = Shapes(
     extraSmall = RoundedCornerShape(9.dp),
     small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
+    medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(OpalDimens.CardRadius),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 @Composable

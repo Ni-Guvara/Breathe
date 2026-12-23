@@ -38,20 +38,18 @@ fun RulesScreen(onAddApps: () -> Unit, onOpenFriction: () -> Unit, onEditApp: (S
             verticalArrangement = Arrangement.spacedBy(OpalDimens.CardGap)
         ) {
             item {
-                Text("拦截", modifier = Modifier.semantics { heading() }.padding(bottom = 6.dp),
-                    color = OpalColors.Text, fontSize = 31.sp, lineHeight = 38.sp,
-                    fontWeight = FontWeight.Black)
+                NightTitle("拦截", Modifier.semantics { heading() }.padding(bottom = 8.dp))
             }
             item {
                 OpalRuleCard(onClick = onAddApps) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SunFace(modifier = Modifier.size(52.dp), wink = true)
+                        WaveMark(Modifier.size(58.dp, 46.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(if (apps.isEmpty()) "选择应用" else "已选 ${apps.size} 个应用",
                             color = OpalColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        Text("管理应用 ›", color = OpalColors.Text,
+                        Text("管理应用 ›", color = OpalColors.Lime,
                             fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -67,8 +65,8 @@ fun RulesScreen(onAddApps: () -> Unit, onOpenFriction: () -> Unit, onEditApp: (S
             }
             if (apps.isNotEmpty()) {
                 item {
-                    Text("打开前", color = OpalColors.Text, fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
+                    Text("打开前", color = OpalColors.Text, fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
                         modifier = Modifier.padding(top = 10.dp).semantics { heading() })
                 }
                 items(apps, key = { it.packageName }) { app ->
@@ -80,7 +78,7 @@ fun RulesScreen(onAddApps: () -> Unit, onOpenFriction: () -> Unit, onEditApp: (S
                 }
             }
             item {
-                OpalCard {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                     OpalPrimaryButton("预览暂停页", onClick = { PreviewActivity.start(context) })
                     Spacer(Modifier.height(8.dp))
                     Text("仅演示，不计入统计", fontSize = 13.sp, color = OpalColors.Muted,
@@ -119,7 +117,7 @@ private fun ProtectedAppRule(app: ManagedApp, onEdit: () -> Unit, onPreview: () 
                     if (note) {
                         Text("“${app.prelude.displayMessage.replace('\n', ' ')}”",
                             modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp),
-                            color = OpalColors.Ice, fontSize = 14.sp,
+                            color = OpalColors.Pink, fontSize = 14.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (stackActions) {

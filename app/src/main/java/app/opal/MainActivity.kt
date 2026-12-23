@@ -1,5 +1,13 @@
 package app.opal
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.opal.core.design.OpalBackground
+import app.opal.core.design.OpalColors
+import app.opal.core.design.WaveMark
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
@@ -22,8 +30,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         AppGraph.init(this)
         // Retire any legacy polling service; accessibility is bound by the system.
@@ -37,9 +45,15 @@ class MainActivity : ComponentActivity() {
             OpalTheme {
                 val ready by AppGraph.repository.ready.collectAsState()
                 val failed by AppGraph.repository.loadFailed.collectAsState()
-                if (failed) androidx.compose.material3.Text("保护配置恢复失败，请重新打开应用；保护尚未启动。")
-                else if (ready) OpalNavHost()
-                else androidx.compose.material3.Text("正在恢复保护配置…")
+                if (ready) OpalNavHost()
+                else OpalBackground {
+                    Column(Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        WaveMark()
+                        if (failed) androidx.compose.material3.Text(
+                            "保护设置读取失败，请重新打开 breathe", color = OpalColors.Text)
+                    }
+                }
             }
         }
     }

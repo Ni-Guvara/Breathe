@@ -1,5 +1,6 @@
 package app.opal.core.service
 
+import app.opal.R
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -72,7 +73,7 @@ object InstantCover {
     private fun buildView(context: Context, packageName: String?, label: String?): View {
         val density = context.resources.displayMetrics.density
         val root = FrameLayout(context).apply {
-            setBackgroundColor(0xFFFFF5DF.toInt())
+            setBackgroundColor(context.getColor(R.color.opal_bg))
         }
 
         val column = LinearLayout(context).apply {
@@ -98,14 +99,14 @@ object InstantCover {
                 column.addView(spacer(context, 15))
             }
             column.addView(
-                text(context, label ?: packageName, 21f, 0xFF201B17.toInt(), Typeface.NORMAL),
+                text(context, label ?: packageName, 21f, context.getColor(R.color.opal_text), Typeface.NORMAL),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
             column.addView(spacer(context, 5))
-            column.addView(text(context, "停一下", 12f, 0xFF635143.toInt(), Typeface.NORMAL))
+            column.addView(text(context, "停一下", 12f, context.getColor(R.color.opal_accent), Typeface.NORMAL))
         }
 
         val params = FrameLayout.LayoutParams(

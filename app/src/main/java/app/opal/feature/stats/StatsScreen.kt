@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,9 @@ import app.opal.core.design.OpalDimens
 import app.opal.core.design.OpalDivider
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalRuleCard
-import app.opal.core.design.SunFace
+import app.opal.core.design.NightTitle
+import app.opal.core.design.WaveHero
+import app.opal.core.design.WaveMark
 import app.opal.core.design.formatDuration
 import app.opal.core.design.opalEnter
 import app.opal.core.design.rememberUsageDate
@@ -88,7 +91,7 @@ fun StatsScreen(onCheckProtection: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("统计", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
+                NightTitle("统计")
                 Text(
                     dateRange(today.minusDays(days - 1L), today),
                     modifier = Modifier.weight(1f),
@@ -118,24 +121,26 @@ fun StatsScreen(onCheckProtection: () -> Unit) {
 
 @Composable
 private fun PeriodSelector(days: Int, onSelect: (Int) -> Unit) {
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(15.dp)
     Row(
-        Modifier.fillMaxWidth().selectableGroup().background(OpalColors.Panel, shape).padding(3.dp)
+        Modifier.fillMaxWidth().selectableGroup().background(OpalColors.Panel, shape).padding(4.dp)
     ) {
         listOf(7, 30, 365).forEach { value ->
             val active = days == value
             Box(
                 Modifier.weight(1f).heightIn(min = OpalDimens.TouchMin)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(if (active) OpalColors.Text else Color.Transparent)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (active) OpalColors.Lime else Color.Transparent)
                     .selectable(selected = active, role = Role.Tab, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     "近 $value 天",
-                    color = if (active) OpalColors.Base else OpalColors.Muted,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                    color = if (active) OpalColors.PrimaryInk else OpalColors.Muted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    textAlign = TextAlign.Center,
+                    fontSize = 14.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                 )
             }
         }
@@ -144,22 +149,16 @@ private fun PeriodSelector(days: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun EmptyReport(onCheckProtection: () -> Unit) {
-    OpalCard {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(18.dp))
-            SunFace(modifier = Modifier.size(116.dp))
-            Spacer(Modifier.height(18.dp))
-            Text("这段时间还没有记录", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = OpalColors.Text)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "开启保护后，打开已选应用就能看到记录。",
-                color = OpalColors.Muted,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(24.dp))
-            OpalPrimaryButton(text = "检查保护状态", onClick = onCheckProtection)
-        }
+    Column(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(14.dp))
+        WaveHero(Modifier.fillMaxWidth().height(168.dp))
+        Spacer(Modifier.height(20.dp))
+        NightTitle("这段时间还没有记录", fontSize = 24.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("开启保护后，打开已选应用即可记录。", color = OpalColors.Muted,
+            style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(24.dp))
+        OpalPrimaryButton(text = "检查保护状态", onClick = onCheckProtection)
     }
 }
 
@@ -169,36 +168,37 @@ private fun PauseSummary(report: AnalyticsSnapshot) {
     OpalRuleCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                Text("暂停次数", color = OpalColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("暂停次数", color = OpalColors.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    totals.pauses.toString(), color = OpalColors.Text, fontWeight = FontWeight.Black,
-                    fontSize = if (totals.pauses >= 10_000) 36.sp else 48.sp
+                    totals.pauses.toString(), color = OpalColors.Lime, fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic, letterSpacing = (-1.5).sp,
+                    fontSize = if (totals.pauses >= 10_000) 40.sp else 58.sp
                 )
             }
-            SunFace(modifier = Modifier.size(78.dp))
+            WaveMark(Modifier.fillMaxWidth(.39f).height(80.dp))
         }
         Spacer(Modifier.height(14.dp))
         if (totals.pauses > 0) {
-            Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
+            Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(3.dp))) {
                 if (totals.declined > 0) {
-                    Spacer(Modifier.weight(totals.declined.toFloat()).height(10.dp).background(OpalColors.Sun))
+                    Spacer(Modifier.weight(totals.declined.toFloat()).height(10.dp).background(OpalColors.Lime))
                 }
                 if (totals.continued > 0) {
-                    Spacer(Modifier.weight(totals.continued.toFloat()).height(10.dp).background(OpalColors.Text))
+                    Spacer(Modifier.weight(totals.continued.toFloat()).height(10.dp).background(OpalColors.Pink))
                 }
                 if (totals.unresolved > 0) {
-                    Spacer(Modifier.weight(totals.unresolved.toFloat()).height(10.dp).background(OpalColors.Track))
+                    Spacer(Modifier.weight(totals.unresolved.toFloat()).height(10.dp).background(OpalColors.Muted))
                 }
             }
             Spacer(Modifier.height(12.dp))
         }
         Row(Modifier.fillMaxWidth()) {
-            Outcome(Modifier.weight(1f), OpalColors.Sun, "主动放弃", totals.declined)
-            Outcome(Modifier.weight(1f), OpalColors.Text, "继续进入", totals.continued)
+            Outcome(Modifier.weight(1f), OpalColors.Lime, "主动放弃", totals.declined)
+            Outcome(Modifier.weight(1f), OpalColors.Pink, "继续进入", totals.continued)
         }
         if (totals.unresolved > 0) {
             Spacer(Modifier.height(8.dp))
-            Outcome(Modifier, OpalColors.Track, "未选择或结果未知", totals.unresolved)
+            Outcome(Modifier, OpalColors.Muted, "未选择或结果未知", totals.unresolved)
         }
     }
     OpalCard {
@@ -208,10 +208,10 @@ private fun PauseSummary(report: AnalyticsSnapshot) {
         Spacer(Modifier.height(14.dp))
         OpalDivider()
         Spacer(Modifier.height(14.dp))
-        SummaryLine("预计节省", formatDuration(totals.savedMs))
+        SummaryLine("预计节省", formatDuration(totals.savedMs), OpalColors.Lime)
         Spacer(Modifier.height(6.dp))
         Text(
-            "按应用汇总「主动放弃次数 × 这段时间的平均使用时长」。无记录或平均不足 30 秒，按 30 秒计。",
+            "各应用按放弃次数 × 平均时长估算，每次至少计 30 秒。",
             color = OpalColors.Muted,
             fontSize = 12.sp, lineHeight = 18.sp
         )
@@ -221,20 +221,20 @@ private fun PauseSummary(report: AnalyticsSnapshot) {
 @Composable
 private fun Outcome(modifier: Modifier, color: Color, label: String, count: Int) {
     Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.size(9.dp).background(color, RoundedCornerShape(50)))
+        Spacer(Modifier.size(9.dp).background(color, RoundedCornerShape(2.dp)))
         Spacer(Modifier.size(6.dp))
         Text("$label $count", color = OpalColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun SummaryLine(label: String, value: String) {
+private fun SummaryLine(label: String, value: String, tone: Color = OpalColors.Text) {
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, modifier = Modifier.weight(1f), color = OpalColors.Muted, fontSize = 14.sp)
-        Text(value, color = OpalColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = tone, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -247,7 +247,7 @@ private fun AppBreakdown(apps: List<AppSummary>) {
         }
     }
     OpalCard {
-        Text("使用排行", style = MaterialTheme.typography.titleMedium, color = OpalColors.Text)
+        NightTitle("使用排行", fontSize = 20.sp)
         top.forEachIndexed { index, app ->
             if (index > 0) OpalDivider()
             OpalActivityRow(
@@ -269,7 +269,8 @@ private fun ShareReport(summary: String) {
     preview?.let { text ->
         AlertDialog(
             onDismissRequest = { preview = null },
-            title = { Text("分享预览") },
+            title = { NightTitle("分享预览", fontSize = 24.sp) },
+            shape = RoundedCornerShape(OpalDimens.CardRadius),
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(text, lineHeight = 24.sp, color = OpalColors.Text)

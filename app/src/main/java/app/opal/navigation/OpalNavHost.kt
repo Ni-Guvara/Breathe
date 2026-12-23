@@ -2,10 +2,11 @@ package app.opal.navigation
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
@@ -19,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -157,10 +157,11 @@ private fun OpalBottomBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(17.dp)
     BoxWithConstraints(
         modifier.fillMaxWidth()
-            .shadow(5.dp, CircleShape)
-            .background(OpalColors.Text, CircleShape)
+            .background(OpalColors.Panel, shape)
+            .border(1.dp, OpalColors.Stroke, shape)
             .padding(6.dp)
     ) {
         // Reserve a full touch target for every tab. Tall text stacks below its icon.
@@ -171,12 +172,12 @@ private fun OpalBottomBar(
         ) {
             tabs.forEach { tab ->
                 val selected = current == tab.route
-                val ink = if (selected) OpalColors.Text else OpalColors.Base
-                val surface = if (selected) OpalColors.Gold else OpalColors.Text
+                val ink = if (selected) OpalColors.PrimaryInk else OpalColors.Muted
+                val surface = if (selected) OpalColors.Lime else OpalColors.Panel
                 Box(
                     Modifier.weight(1f)
                         .heightIn(min = OpalDimens.BottomBarHeight - 12.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(11.dp))
                         .background(surface)
                         .selectable(selected, role = Role.Tab) { onSelect(tab.route) }
                         .padding(vertical = 5.dp),

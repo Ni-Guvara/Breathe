@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.opal.AppGraph
+import app.opal.core.design.NightTitle
 import app.opal.core.design.OpalBackground
 import app.opal.core.design.OpalColors
 import app.opal.core.design.OpalDimens
@@ -115,8 +115,7 @@ fun FrictionScreen(onBack: () -> Unit) {
         ) {
             Spacer(Modifier.height(OpalDimens.PageTop))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("暂停方式", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
-                Spacer(Modifier.weight(1f))
+                NightTitle("暂停方式", Modifier.weight(1f))
                 OpalSmallButton(text = "返回", onClick = { if (!saving) onBack() })
             }
 
@@ -141,7 +140,7 @@ fun FrictionScreen(onBack: () -> Unit) {
                             .background(if (active) OpalColors.RuleStart else OpalColors.Panel)
                             .border(
                                 if (active) 2.dp else 1.dp,
-                                if (active) OpalColors.Text else OpalColors.Stroke, shape
+                                if (active) OpalColors.Lime else OpalColors.Stroke, shape
                             )
                             .selectable(
                                 selected = active,
@@ -153,9 +152,11 @@ fun FrictionScreen(onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            option.icon, contentDescription = null, tint = OpalColors.Text,
+                            option.icon, contentDescription = null,
+                            tint = if (active) OpalColors.PrimaryInk else OpalColors.Text,
                             modifier = Modifier.size(44.dp)
-                                .background(if (active) OpalColors.Gold else OpalColors.PanelRaised, CircleShape)
+                                .background(if (active) OpalColors.Lime else OpalColors.PanelRaised,
+                                    RoundedCornerShape(12.dp))
                                 .padding(10.dp)
                         )
                         Spacer(Modifier.size(14.dp))
@@ -171,12 +172,12 @@ fun FrictionScreen(onBack: () -> Unit) {
                         }
                         if (active) {
                             Icon(
-                                Icons.Rounded.Check, contentDescription = null, tint = OpalColors.Base,
+                                Icons.Rounded.Check, contentDescription = null, tint = OpalColors.PrimaryInk,
                                 modifier = Modifier.size(24.dp)
-                                    .background(OpalColors.Text, CircleShape).padding(3.dp)
+                                    .background(OpalColors.Lime, CircleShape).padding(3.dp)
                             )
                         } else {
-                            Spacer(Modifier.size(24.dp).border(1.5.dp, OpalColors.Track, CircleShape))
+                            Spacer(Modifier.size(24.dp).border(1.5.dp, OpalColors.Quiet, CircleShape))
                         }
                     }
                     Spacer(Modifier.height(12.dp))

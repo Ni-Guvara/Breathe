@@ -1,5 +1,8 @@
 package app.opal.core.design
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -77,7 +80,7 @@ fun OpalRuleCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OpalDimens.CardRadius))
-            .background(OpalColors.RuleStart)
+            .background(Brush.linearGradient(listOf(OpalColors.RuleStart, OpalColors.RuleEnd)))
             .then(if (onClick != null) Modifier.clickableNoRipple(true, onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         content = content
@@ -89,25 +92,41 @@ fun OpalPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    showArrow: Boolean = false
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = OpalDimens.PrimaryHeight)
             .clip(RoundedCornerShape(OpalDimens.PrimaryRadius))
-            .background(if (enabled) OpalColors.Text else OpalColors.StrokeSoft)
+            .background(if (enabled) OpalColors.Lime else OpalColors.StrokeSoft)
             .clickableNoRipple(enabled, onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            color = if (enabled) OpalColors.PrimaryInk else OpalColors.Quiet,
-            fontSize = OpalType.Button,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val ink = if (enabled) OpalColors.PrimaryInk else OpalColors.Quiet
+            Text(
+                text = text,
+                color = ink,
+                fontSize = OpalType.Button,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false),
+                fontWeight = FontWeight.Bold
+            )
+            if (showArrow) {
+                Spacer(Modifier.width(9.dp))
+                Canvas(Modifier.size(14.dp)) {
+                    val a = size.width * .13f
+                    val b = size.width - a
+                    val tip = Offset(b, a)
+                    drawLine(ink, Offset(a, b), tip, 2.dp.toPx())
+                    drawLine(ink, Offset(a, a), Offset(size.width, a), 2.dp.toPx())
+                    drawLine(ink, tip, Offset(b, b), 2.dp.toPx())
+                }
+            }
+        }
     }
 }
 
@@ -122,16 +141,16 @@ fun OpalSmallButton(
         modifier = modifier
             .heightIn(min = OpalDimens.SmallButtonHeight)
             .clip(RoundedCornerShape(OpalDimens.SmallButtonRadius))
-            .background(if (accent) OpalColors.RuleStart else OpalColors.SearchField)
+            .background(if (accent) OpalColors.Lime else OpalColors.PanelRaised)
             .clickableNoRipple(true, onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = OpalColors.Text,
+            color = if (accent) OpalColors.PrimaryInk else OpalColors.Text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -153,8 +172,9 @@ fun OpalGhostButton(
     ) {
         Text(
             text = text,
-            color = if (enabled) OpalColors.Muted else OpalColors.Quiet,
-            fontSize = 14.sp
+            color = if (enabled) OpalColors.Text else OpalColors.Quiet,
+            fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 15.sp
         )
     }
 }
@@ -167,8 +187,8 @@ fun OpalChip(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(accent.copy(alpha = 0.05f))
+            .clip(RoundedCornerShape(8.dp))
+            .background(accent.copy(alpha = 0.09f))
             .padding(horizontal = 11.dp, vertical = 8.dp)
     ) {
         Text(text, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

@@ -78,23 +78,19 @@ fun HomeScreen(
                         else -> OpalChip(if (disconnected) "服务未连接" else "保护未开启")
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                val sunHeight = when {
-                    empty -> (height * .41f).coerceIn(185.dp, 295.dp)
-                    active && hasData -> 145.dp
-                    else -> (height * .30f).coerceIn(150.dp, 230.dp)
+                Spacer(Modifier.height(if (empty) 32.dp else 24.dp))
+                val waveHeight = when {
+                    empty -> (height * .42f).coerceIn(182.dp, 300.dp)
+                    active && hasData -> (height * .29f).coerceIn(152.dp, 220.dp)
+                    else -> (height * .32f).coerceIn(156.dp, 252.dp)
                 }
-                Spacer(Modifier.height(16.dp))
-                SunHero(Modifier.fillMaxWidth().height(sunHeight))
-                Spacer(Modifier.height(16.dp))
                 val headline = when {
                     empty -> "先呼吸，再决定。"
                     !active -> "就差一步了。"
                     daily != null && daily.pauses > 0 -> "今天停了 ${daily.pauses} 次"
                     else -> "慢一点，也很好。"
                 }
-                Text(headline, color = OpalColors.Text, fontSize = 32.sp, lineHeight = 41.sp,
-                    fontWeight = FontWeight.Black, letterSpacing = (-1).sp, textAlign = TextAlign.Center)
+                NightTitle(headline, Modifier.fillMaxWidth(), fontSize = 36.sp)
                 if (!active || !hasData) {
                     Spacer(Modifier.height(10.dp))
                     Text(when {
@@ -102,10 +98,12 @@ fun HomeScreen(
                         disconnected -> "服务已断开，暂时无法暂停。"
                         !active -> "开启无障碍服务，保护已选的 ${managed.size} 个应用。"
                         else -> "打开已选应用时，我会提醒你。"
-                    }, color = OpalColors.Muted, fontSize = 15.sp, lineHeight = 22.sp,
-                        textAlign = TextAlign.Center)
+                    }, Modifier.fillMaxWidth(), color = OpalColors.Muted, fontSize = 15.sp, lineHeight = 22.sp)
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(14.dp))
+                WaveHero(Modifier.fillMaxWidth().height(waveHeight))
+                Spacer(Modifier.height(20.dp))
                 Spacer(Modifier.weight(1f))
                 if (!active) {
                     OpalPrimaryButton(
@@ -164,7 +162,7 @@ private fun SavingsOverview(summary: HomeSummary, onOpenStats: () -> Unit) {
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(label, color = OpalColors.Muted, fontSize = 13.sp)
                     Spacer(Modifier.height(5.dp))
-                    Text(value, fontSize = 18.sp, fontWeight = FontWeight.Black, color = OpalColors.Text)
+                    Text(value, fontSize = 19.sp, fontWeight = FontWeight.Black, color = OpalColors.Lime)
                 }
             }
         }

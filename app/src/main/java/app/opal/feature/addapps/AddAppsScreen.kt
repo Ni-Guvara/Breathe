@@ -16,12 +16,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -53,7 +54,7 @@ import app.opal.core.design.OpalDimens
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalSmallButton
 import app.opal.core.design.RouteRibbon
-import app.opal.core.design.SunFace
+import app.opal.core.design.NightTitle
 import app.opal.core.design.opalEnter
 import app.opal.core.model.FrictionMode
 import app.opal.core.model.ManagedApp
@@ -263,10 +264,7 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
                 if (!compact) {
                     Spacer(Modifier.height(20.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SunFace(modifier = Modifier.size(38.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("管理应用", style = MaterialTheme.typography.headlineMedium,
-                            color = OpalColors.Text, modifier = Modifier.weight(1f))
+                        NightTitle("管理应用", Modifier.weight(1f))
                         OpalSmallButton(text = "返回", onClick = { if (!saving) onDone() })
                     }
                     Spacer(Modifier.height(14.dp))
@@ -422,12 +420,17 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
 internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier,
                          hint: String = "搜索应用") {
     val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(OpalDimens.SearchRadius)
     Row(
-        modifier.clip(RoundedCornerShape(OpalDimens.SearchRadius))
-            .background(OpalColors.SearchField).padding(start = 14.dp),
+        modifier.clip(shape)
+            .background(OpalColors.SearchField)
+            .border(1.dp, if (focused) OpalColors.Lime else OpalColors.Stroke, shape)
+            .padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.Search, null, tint = OpalColors.Quiet, modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.Search, null, tint = if (focused) OpalColors.Lime else OpalColors.Muted,
+            modifier = Modifier.size(20.dp))
         BasicTextField(
             value = query,
             onValueChange = onChange,
@@ -436,7 +439,8 @@ internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mo
             cursorBrush = SolidColor(OpalColors.Accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            modifier = Modifier.weight(1f).semantics { contentDescription = hint },
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = hint },
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().heightIn(min = OpalDimens.SearchHeight)
                     .padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
@@ -476,7 +480,7 @@ private fun PendingChips(
         LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(apps, key = { it.packageName }) { app ->
                 Row(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(OpalColors.PanelRaised),
+                    Modifier.clip(RoundedCornerShape(11.dp)).background(OpalColors.PanelRaised),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -514,18 +518,18 @@ private fun CategoryHeader(title: String) {
             .padding(top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .height(12.dp)
-                .background(OpalColors.Accent, RoundedCornerShape(2.dp))
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(3.dp, 8.dp).background(OpalColors.Violet))
+            Box(Modifier.size(3.dp, 15.dp).background(OpalColors.Pink))
+            Box(Modifier.size(3.dp, 11.dp).background(OpalColors.Violet))
+        }
         Spacer(Modifier.width(8.dp))
         Text(
             title,
             color = OpalColors.Text,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -551,15 +555,15 @@ private fun AppRow(app: InstalledApp, draft: ManagedApp?, onEdit: () -> Unit, on
             }
         }
         Spacer(Modifier.width(6.dp))
-        val shape = RoundedCornerShape(9.dp)
+        val shape = RoundedCornerShape(7.dp)
         Box(
             Modifier.size(26.dp).clip(shape)
-                .background(if (selected) OpalColors.Gold else OpalColors.PanelRaised)
-                .border(1.dp, if (selected) OpalColors.Text else OpalColors.Stroke, shape),
+                .background(if (selected) OpalColors.Lime else OpalColors.PanelRaised)
+                .border(1.dp, if (selected) OpalColors.Lime else OpalColors.Quiet, shape),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Text("✓", modifier = Modifier.clearAndSetSemantics {},
-                color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (selected) Icon(Icons.Outlined.Check, contentDescription = null,
+                modifier = Modifier.size(20.dp), tint = OpalColors.PrimaryInk)
         }
     }
     if (draft?.prelude?.mode == PreludeMode.REDIRECT) {
