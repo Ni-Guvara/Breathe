@@ -1,42 +1,39 @@
 package app.opal.core.service
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
+import java.util.Locale
 
-/**
- * MIUI (and HyperOS) add a per-app switch — “后台弹出界面” — on top of Android's
- * SYSTEM_ALERT_WINDOW. With that switch off, `startActivity` from a background service
- * returns without an exception but the window never appears (MIUI logs
- * “Permission Denied Activity”). There is no public API to read it, so we detect the
- * vendor and deep-link the user to the right screen.
- */
-object MiuiCompat {
+/** Hints only. A brand cannot prove the state of a vendor-specific switch. */
+internal enum class BackgroundProfile(val title: String, val hint: String) {
+    XIAOMI("小米后台权限", "暂停页没出现？检查「后台弹出界面」和「自启动」。"),
+    OPPO("OPPO 后台运行", "在电池设置中检查「允许后台活动」，部分版本在「自启动」。"),
+    ONEPLUS("一加后台运行", "检查 breathe 的「允许后台活动」和「自启动」。"),
+    REALME("realme 后台运行", "检查 breathe 的「允许后台活动」和「自启动」。"),
+    VIVO("vivo 后台运行", "在「后台耗电管理」检查 breathe，并核对「自启动」。"),
+    IQOO("iQOO 后台运行", "在「后台耗电管理」检查 breathe，并核对「自启动」。"),
+    GENERIC("应用信息", "服务常断开时，检查 breathe 的后台运行限制。");
 
-    val isMiui: Boolean by lazy {
-        listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("xiaomi", true) } ||
-            listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("redmi", true) } ||
-            Build.DISPLAY.contains("MIUI", true) ||
-            Build.DISPLAY.contains("HyperOS", true)
-    }
+    companion object {
+        val current by lazy { detect(Build.BRAND, Build.MANUFACTURER, Build.DISPLAY) }
 
-    /** Opens MIUI's per-app permission editor; falls back to the system app-details page. */
-    fun openPermissionEditor(context: Context): Boolean {
-        val candidates = listOf(
-            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-                putExtra("extra_pkgname", context.packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            },
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:${context.packageName}")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun detect(brand: String, manufacturer: String, display: String): BackgroundProfile {
+            // iQOO can report vivo as its manufacturer. Prefer the retail brand.
+            for (value in listOf(brand, manufacturer)) {
+                when (value.trim().lowercase(Locale.ROOT)) {
+                    "xiaomi", "redmi", "poco" -> return XIAOMI
+                    "oppo" -> return OPPO
+                    "oneplus" -> return ONEPLUS
+                    "realme" -> return REALME
+                    "vivo" -> return VIVO
+                    "iqoo" -> return IQOO
+                }
             }
-        )
-        for (intent in candidates) {
-            if (runCatching { context.startActivity(intent) }.isSuccess) return true
+            return when {
+                display.contains("MIUI", true) || display.contains("HyperOS", true) -> XIAOMI
+                display.contains("ColorOS", true) -> OPPO
+                display.contains("OriginOS", true) || display.contains("Funtouch", true) -> VIVO
+                else -> GENERIC
+            }
         }
-        return false
     }
 }

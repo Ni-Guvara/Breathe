@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +40,9 @@ internal fun PauseFlow(
     previewMode: FrictionMode? = null,
     fromSettings: Boolean = false,
     sample: ManagedApp? = null,
-    onRedirect: (String) -> Boolean = { false },
+    redirecting: Boolean = false,
+    redirectError: Boolean = false,
+    onRedirect: (String) -> Unit = {},
     onEnter: (Int) -> Unit,
     onLeave: () -> Unit
 ) {
@@ -113,24 +116,34 @@ internal fun PauseFlow(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val available = maxHeight
-            val heroHeight = (maxWidth * .70f).coerceAtMost(available * .52f).coerceIn(134.dp, 294.dp)
+            val compact = available < 424.dp
+            val padding = if (compact) 10.dp else 18.dp
+            val titleSize = if (compact) 36.sp else 43.sp
+            val aboveWave = if (compact) 8.dp else 12.dp
+            val belowWave = if (compact) 12.dp else 18.dp
+            // Give the route icons and labels space before sizing the decorative wave.
+            val routeSpace = padding * 2 + aboveWave + belowWave + RouteIconBlockHeight + 10.dp +
+                with(LocalDensity.current) { (titleSize * 1.22f).toDp() + 24.sp.toDp() }
+            val heroHeight = minOf(maxWidth * .70f, available * .52f, available - routeSpace)
+                .coerceIn(76.dp, 294.dp)
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = available)
-                    .padding(vertical = 18.dp)
+                    .padding(vertical = padding)
             ) {
                 Spacer(Modifier.weight(1f))
                 if (offer) {
-                    NightTitle("切换频道？", fontSize = 43.sp)
-                    Spacer(Modifier.height(12.dp))
+                    NightTitle("切换频道？", fontSize = titleSize)
+                    Spacer(Modifier.height(aboveWave))
                     WaveHero(Modifier.fillMaxWidth().height(heroHeight), arrow = true)
-                    Spacer(Modifier.height(18.dp))
-                    RouteRibbon(app)
+                    Spacer(Modifier.height(belowWave))
+                    RouteRibbon(app, compact = compact)
                 } else {
                     val message = rule.displayMessage
                     val standard = message == DEFAULT_PRELUDE_MESSAGE
                     val size = when {
                         message.length > 40 -> 24
                         message.length > 16 -> 30
+                        compact -> 34
                         else -> 40
                     }
                     if (message.length <= 16) {
@@ -154,27 +167,34 @@ internal fun PauseFlow(
             }
         }
         val exitLabel = if (preview) "退出预览" else "返回桌面"
-        OpalPrimaryButton(if (offer) "去 $destination" else exitLabel, showArrow = offer, onClick = {
-            if (!leaving && !passed) {
+        if (redirectError && offer) {
+            Text("未能打开，可重试或返回桌面", textAlign = TextAlign.Center, color = OpalColors.Coral,
+                fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        val primaryLabel = when {
+            !offer -> exitLabel
+            redirecting -> "正在打开…"
+            else -> "去 $destination"
+        }
+        OpalPrimaryButton(primaryLabel, enabled = !redirecting, showArrow = offer && !redirecting, onClick = {
+            if (!leaving && !passed && !redirecting) {
                 if (!offer || preview) {
                     if (offer) Toast.makeText(context, "仅预览，未打开应用", Toast.LENGTH_SHORT).show()
                     exit()
-                } else {
-                    leaving = true
-                    if (!onRedirect(rule.target)) {
-                        leaving = false
-                        fallBack()
-                    }
-                }
+                } else onRedirect(rule.target)
             }
         })
+        if (offer) {
+            Spacer(Modifier.height(7.dp))
+            OpalSmallButton(exitLabel, onClick = { exit() }, modifier = Modifier.fillMaxWidth())
+        }
         val gate = when (app.friction) {
             FrictionMode.BREATHING -> "先呼吸"
             FrictionMode.WAIT_10S -> "先等待"
             FrictionMode.WRITE_REASON -> "先写理由"
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickableNoRipple {
-            if (!leaving && !passed) passed = true
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickableNoRipple(!redirecting) {
+            if (!leaving && !passed && !redirecting) passed = true
         }.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Text("继续打开 ${app.label}", maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -182,7 +202,6 @@ internal fun PauseFlow(
                 fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text(" · $gate", color = OpalColors.Muted, fontSize = 14.sp)
         }
-        if (offer) OpalGhostButton(exitLabel, onClick = { exit() })
         Spacer(Modifier.height(12.dp))
     }
 }

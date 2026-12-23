@@ -113,9 +113,14 @@ fun WaveHero(modifier: Modifier, breath: Float? = null, arrow: Boolean = false) 
     }
 }
 
+private val routeIcon = 49.dp
+private val routeLabelGap = 7.dp
+private val routeInset = 9.dp
+internal val RouteIconBlockHeight = routeIcon + routeLabelGap + routeInset * 2
+
 /** A fixed arrow remains legible with motion disabled. The bright segment travels toward it. */
 @Composable
-fun RouteRibbon(source: ManagedApp, modifier: Modifier = Modifier) {
+fun RouteRibbon(source: ManagedApp, modifier: Modifier = Modifier, compact: Boolean = false) {
     val targetPkg = source.prelude.target
     val name = remember(targetPkg) { AppGraph.catalog.labelOf(targetPkg) } ?: "应用不可用"
     val phase = if (ValueAnimator.areAnimatorsEnabled()) {
@@ -125,9 +130,9 @@ fun RouteRibbon(source: ManagedApp, modifier: Modifier = Modifier) {
     } else null
     Row(modifier.fillMaxWidth().clearAndSetSemantics {
         contentDescription = "从${source.label}换到$name"
-    }.padding(vertical = 9.dp)) {
+    }.padding(vertical = routeInset)) {
         RouteEnd(source.packageName, source.label, Modifier.weight(1f))
-        Spacer(Modifier.weight(1.9f).height(49.dp).drawWithCache {
+        Spacer(Modifier.weight(if (compact) 1f else 1.9f).height(routeIcon).drawWithCache {
             val w = (size.width - 6.dp.toPx()).coerceAtLeast(1f)
             val h = size.height
             val path = Path().apply {
@@ -168,8 +173,8 @@ fun RouteRibbon(source: ManagedApp, modifier: Modifier = Modifier) {
 @Composable
 private fun RouteEnd(pkg: String, name: String, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        AppIcon(pkg, name, 49.dp)
-        Spacer(Modifier.height(7.dp))
+        AppIcon(pkg, name, routeIcon)
+        Spacer(Modifier.height(routeLabelGap))
         Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold,
             color = OpalColors.Lime, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

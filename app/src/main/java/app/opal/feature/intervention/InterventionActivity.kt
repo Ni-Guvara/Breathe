@@ -1,5 +1,7 @@
 package app.opal.feature.intervention
 
+import android.os.SystemClock
+import app.opal.core.service.RedirectWatch
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.Prelude
 import app.opal.core.model.PreludeMode
@@ -38,6 +40,9 @@ class InterventionActivity : ComponentActivity() {
     private var currentPackage: String = ""
     private var declined: Boolean = false
     private var choiceMade = false
+    private var redirectWatch: RedirectWatch? = null
+    private val redirecting = mutableStateOf(false)
+    private val redirectError = mutableStateOf(false)
     private val requestState = mutableStateOf<String?>(null)
     private val packageState = mutableStateOf("")
     private val kindState = mutableStateOf(BlockKind.INTERVENTION)
@@ -72,13 +77,10 @@ class InterventionActivity : ComponentActivity() {
                             kind = kindState.value,
                             durationMs = durationState.value,
                             initialStage = stageState.value,
+                            redirecting = redirecting.value,
+                            redirectError = redirectError.value,
                             onRedirect = { target ->
-                                if (current() && kindState.value == BlockKind.INTERVENTION &&
-                                    stageState.value == 0 && AppLauncher.redirect(this, pkg, target, request)) {
-                                    choiceMade = true
-                                    finish()
-                                    true
-                                } else false
+                                if (current() && !redirecting.value) startRedirect(pkg, target, request)
                             },
                             onEnter = { seconds -> if (current()) handleEnter(seconds) },
                             onLeave = { if (current()) goHome() }
@@ -103,6 +105,8 @@ class InterventionActivity : ComponentActivity() {
         if (pkg.isBlank()) return false
         val request = intent.getStringExtra(EXTRA_REQUEST_ID)
         if (request != null && request == requestState.value) return true
+        stopWatchingRedirect()
+        redirectError.value = false
         requestState.value = request
         declined = false
         choiceMade = false
@@ -126,6 +130,12 @@ class InterventionActivity : ComponentActivity() {
     override fun onStop() {
         // After “返回桌面” the app stays in the background: hold the focus long enough that it
         // cannot silently resume playback behind the launcher.
+        // Only a debug intervention lacks a service request. It has no pause record to settle.
+        if (redirecting.value && requestState.value == null) {
+            choiceMade = true
+            redirecting.value = false
+            finish()
+        }
         MediaPause.resumeSoon(this, if (declined) 6_000L else 900L)
         super.onStop()
     }
@@ -133,6 +143,11 @@ class InterventionActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         InstantCover.hide()
+        if (hasWindowFocus()) confirmPause()
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
         if (hasWindowFocus()) confirmPause()
     }
 
@@ -159,7 +174,50 @@ class InterventionActivity : ComponentActivity() {
         }
     }
 
+    private fun startRedirect(pkg: String, target: String, request: String?) {
+        if (!hasWindowFocus() || kindState.value != BlockKind.INTERVENTION || stageState.value != 0) return
+        // A fast tap can precede the first RESUMED focus callback on some devices.
+        confirmPause()
+        val service = OpalAccessibilityService.instance
+        val issuedAt = SystemClock.uptimeMillis()
+        redirectError.value = false
+        if (!AppLauncher.requestRedirect(this, pkg, target, request)) {
+            redirectError.value = true
+            return
+        }
+        redirecting.value = true
+        if (request == null) return
+        if (service == null) {
+            redirecting.value = false
+            redirectError.value = true
+            return
+        }
+        val watch = RedirectWatch(request, pkg, target, issuedAt)
+        redirectWatch = watch
+        // Keep the opaque activity in place under OEM confirmation dialogs. Closing it now
+        // would expose the protected app and immediately trigger another intervention.
+        service.watchRedirect(watch) { success ->
+            if (redirectWatch !== watch || requestState.value != request || choiceMade) return@watchRedirect
+            redirectWatch = null
+            redirecting.value = false
+            redirectError.value = !success
+            if (success) {
+                choiceMade = true
+                AppGraph.repository.dismissPause(pauseId())
+                finish()
+            }
+        }
+    }
+
+    private fun stopWatchingRedirect() {
+        val watch = redirectWatch
+        redirectWatch = null
+        redirecting.value = false
+        if (watch != null) OpalAccessibilityService.instance?.cancelRedirect(watch)
+    }
+
     override fun onDestroy() {
+        stopWatchingRedirect()
         InstantCover.hide()
         super.onDestroy()
     }
@@ -172,6 +230,7 @@ class InterventionActivity : ComponentActivity() {
         }
         if (choiceMade) return
         choiceMade = true
+        stopWatchingRedirect()
         OpalAccessibilityService.instance?.interventionFinished(requestState.value)
         val now = System.currentTimeMillis()
         val deadline = now + seconds * 1000L
@@ -187,6 +246,7 @@ class InterventionActivity : ComponentActivity() {
     private fun goHome() {
         if (choiceMade) return
         choiceMade = true
+        stopWatchingRedirect()
         OpalAccessibilityService.instance?.interventionFinished(requestState.value)
         declined = true
         AppGraph.repository.dismissPause(pauseId())

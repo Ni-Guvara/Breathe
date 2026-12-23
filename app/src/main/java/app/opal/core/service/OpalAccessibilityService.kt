@@ -55,6 +55,10 @@ class OpalAccessibilityService : AccessibilityService() {
     private data class VisiblePause(val pkg: String, val id: String, val intent: Intent, val confirmedAt: Long)
     private var visiblePause: VisiblePause? = null
     private var pendingPauseIntent: Intent? = null
+    private var redirect: RedirectWatch? = null
+    private var redirectResult: ((Boolean) -> Unit)? = null
+    private var redirectPoll: Runnable? = null
+    private var lastHandoff: Pair<String, Long>? = null
 
     private var screenReceiverRegistered = false
     private val screenReceiver = object : BroadcastReceiver() {
@@ -62,6 +66,8 @@ class OpalAccessibilityService : AccessibilityService() {
             if (instance !== this@OpalAccessibilityService) return
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    resolveRedirect(false)
+                    lastHandoff = null
                     endPreviousSession(endedByHome = false)
                     transitions.reset()
                     cancelLaunch()
@@ -113,12 +119,26 @@ class OpalAccessibilityService : AccessibilityService() {
 
         val pkg = event.packageName?.toString()
         if (pkg.isNullOrBlank() || pkg in ignoredPackages || !canIntervene()) return
-        // Ignore stale/background windows (including PiP); focus is authoritative when available.
-        if (pkg == foregroundPackage) return
+        val handoff = lastHandoff
+        if (handoff?.first == pkg && event.eventTime < handoff.second) return
+        val watch = redirect
+        if (watch == null && pkg == foregroundPackage) return
         val pause = visiblePause
         if (pause?.pkg == pkg && event.eventTime <= pause.confirmedAt) return
         val focused = topApplicationPackage()
-        if (focused != null && focused != pkg) return
+        if (watch != null) {
+            val confirmed = focused ?: activeTarget(watch)
+            when (watch.observe(SystemClock.uptimeMillis(), confirmed, packageName, pkg, event.eventTime)) {
+                RedirectWatch.Action.CONFIRM -> {
+                    confirmDestination(watch)
+                    return
+                }
+                RedirectWatch.Action.CANCEL -> resolveRedirect(false)
+                RedirectWatch.Action.DROP -> return
+                RedirectWatch.Action.WAIT -> Unit
+            }
+        }
+        if (pkg == foregroundPackage || (focused != null && focused != pkg)) return
 
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             // Content events only recover a missing switch when the focused window confirms it.
@@ -142,7 +162,10 @@ class OpalAccessibilityService : AccessibilityService() {
         val previous = foregroundPackage
         if (!transitions.accept(pkg, focused, content, ignoredPackages, canIntervene())) return
         if (pkg != packageName && pkg != pendingLaunchPackage) cancelLaunch()
-        if (pkg != packageName && pkg != visiblePause?.pkg) visiblePause = null
+        if (pkg in launchers || (pkg != packageName && AppGraph.repository.appFor(pkg)?.enabled == true)) {
+            resolveRedirect(false)
+        }
+        if (redirect == null && pkg != packageName && pkg != visiblePause?.pkg) visiblePause = null
         if (pkg != pendingRePkg) cancelReIntervention()
 
         Log.d(TAG, "App switch: $previous -> $pkg ($source)")
@@ -296,15 +319,59 @@ class OpalAccessibilityService : AccessibilityService() {
     internal fun canGuardRedirect(target: String): Boolean =
         instance === this && target !in ignoredPackages && target !in launchers && canIntervene()
 
-    internal fun redirectStarted(requestId: String?, target: String) {
-        interventionFinished(requestId)
-        // A launcher can restore an existing task without a window-state event. If so, use
-        // the ordinary foreground path, including the target's own budget, timer and pause.
-        handler.postDelayed({
-            if (instance === this && foregroundPackage != target && currentForegroundPackage() == target) {
-                onSwitch(target, "confirmed redirect", focused = target)
+    // Some vendors omit a focused window during the first few frames of a task switch.
+    // Only a root belonging to the requested app counts as a positive result.
+    private fun activeTarget(watch: RedirectWatch): String? = runCatching {
+        rootInActiveWindow?.packageName?.toString()?.takeIf { it == watch.target }
+    }.getOrNull()
+
+    internal fun watchRedirect(watch: RedirectWatch, onResult: (Boolean) -> Unit) {
+        resolveRedirect(false)
+        redirect = watch
+        redirectResult = onResult
+        val poll = object : Runnable {
+            override fun run() {
+                if (redirect !== watch) return
+                if (instance !== this@OpalAccessibilityService || !canIntervene()) {
+                    resolveRedirect(false)
+                    return
+                }
+                val top = topApplicationPackage() ?: activeTarget(watch)
+                val now = SystemClock.uptimeMillis()
+                when (watch.observe(now, top, packageName)) {
+                    RedirectWatch.Action.CONFIRM -> confirmDestination(watch)
+                    RedirectWatch.Action.CANCEL -> {
+                        resolveRedirect(false)
+                        if (top == watch.source) onSwitch(top, "source returned", top)
+                    }
+                    else -> handler.postDelayed(this, if (now - watch.issuedAt < 2500L) 150L else 500L)
+                }
             }
-        }, 400L)
+        }
+        redirectPoll = poll
+        handler.postDelayed(poll, 100L)
+    }
+
+    private fun confirmDestination(watch: RedirectWatch) {
+        if (redirect !== watch) return
+        lastHandoff = watch.source to SystemClock.uptimeMillis()
+        interventionFinished(watch.requestId)
+        // Complete the original activity before a protected target reuses its singleTask.
+        resolveRedirect(true)
+        onSwitch(watch.target, "redirect confirmed", focused = watch.target)
+    }
+
+    internal fun cancelRedirect(watch: RedirectWatch) {
+        if (redirect === watch) resolveRedirect(false)
+    }
+
+    private fun resolveRedirect(success: Boolean) {
+        val callback = redirectResult ?: return
+        redirectPoll?.let { handler.removeCallbacks(it) }
+        redirectPoll = null
+        redirectResult = null
+        redirect = null
+        callback(success)
     }
 
     private fun launchIntervention(pkg: String, kind: BlockKind, durationMs: Int) {
@@ -374,6 +441,7 @@ class OpalAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        resolveRedirect(false)
         connectionJob?.cancel()
         handler.removeCallbacksAndMessages(null)
         endPreviousSession(endedByHome = false)
@@ -388,6 +456,7 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        resolveRedirect(false)
         if (screenReceiverRegistered) unregisterReceiver(screenReceiver)
         endPreviousSession(endedByHome = false)
         instance = null

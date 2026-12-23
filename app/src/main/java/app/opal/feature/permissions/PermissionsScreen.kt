@@ -3,9 +3,10 @@ package app.opal.feature.permissions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -51,7 +53,8 @@ import app.opal.core.design.WaveMark
 import app.opal.core.design.opalEnter
 import app.opal.core.model.ProtectionStatus
 import app.opal.core.model.protectionStatus
-import app.opal.core.service.MiuiCompat
+import app.opal.core.service.BackgroundProfile
+import app.opal.core.service.SettingsPage
 import app.opal.core.service.OpalAccessibilityService
 import app.opal.core.service.OpalPermissions
 import kotlinx.coroutines.launch
@@ -77,7 +80,7 @@ fun PermissionsScreen(
     val ready = status == ProtectionStatus.ACTIVE || status == ProtectionStatus.NO_APPS
     val serviceName = stringResource(R.string.accessibility_label)
     val leave = if (hasBack) onBack else onFinished
-    val checkService = { context.openSettings(OpalPermissions.accessibilitySettings(context)) }
+    val checkService = { context.openSettings(SettingsPage.ACCESSIBILITY) }
 
     OpalBackground {
         Column(
@@ -110,8 +113,10 @@ fun PermissionsScreen(
                             fontWeight = FontWeight.Black, fontSize = 19.sp, lineHeight = 25.sp
                         )
                     }
-                    Spacer(Modifier.size(12.dp))
-                    WaveMark(Modifier.size(width = 77.dp, height = 54.dp))
+                    if (LocalDensity.current.fontScale < 1.4f) {
+                        Spacer(Modifier.size(12.dp))
+                        WaveMark(Modifier.size(width = 77.dp, height = 54.dp))
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -182,35 +187,44 @@ private fun BackgroundHelp() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         exempt = OpalPermissions.isIgnoringBatteryOptimizations(context)
     }
+    val profile = BackgroundProfile.current
     OpalCard(contentPadding = 0.dp) {
-        if (MiuiCompat.isMiui) {
-            OpalListRow(
-                title = "小米后台权限",
-                subtitle = "未出现暂停页时，请手动检查「后台弹出界面」和「自启动」。",
-                modifier = Modifier.padding(horizontal = 16.dp),
-                trailing = {
-                    OpalSmallButton(text = "去核对", onClick = {
-                        if (!MiuiCompat.openPermissionEditor(context)) {
-                            Toast.makeText(context, "请在系统设置中打开 breathe 的应用权限", Toast.LENGTH_LONG).show()
-                        }
-                    })
-                }
-            )
-            OpalDivider(Modifier.padding(horizontal = 16.dp))
+        SettingItem(profile.title, profile.hint, "去核对") {
+            context.openSettings(SettingsPage.APP_INFO)
         }
-        OpalListRow(
+        OpalDivider(Modifier.padding(horizontal = 16.dp))
+        SettingItem(
             title = "电池优化",
-            subtitle = if (exempt) "已忽略。若保护中断，请检查无障碍服务。"
-            else "服务常断开时，可尝试忽略电池优化。",
-            modifier = Modifier.padding(horizontal = 16.dp),
-            trailing = {
-                if (!exempt) {
-                    OpalSmallButton(text = "去设置", onClick = {
-                        context.openSettings(OpalPermissions.batterySettings(context))
-                    })
-                }
+            explanation = when (exempt) {
+                true -> "已忽略。若保护中断，请检查无障碍服务。"
+                false -> "服务常断开时，可检查 breathe 的电池限制。"
+                null -> "可在系统设置中查看电池限制。"
+            },
+            action = if (exempt == true) null else "去设置"
+        ) { context.openSettings(SettingsPage.BATTERY) }
+    }
+}
+
+/** Keep the action below the explanation when a trailing button would crowd the text. */
+@Composable
+private fun SettingItem(title: String, explanation: String, action: String?, onClick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        if (action != null && maxWidth < with(LocalDensity.current) { 254.sp.toDp() }) {
+            Column(Modifier.padding(vertical = 14.dp)) {
+                Text(title, color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(explanation, color = OpalColors.Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                Spacer(Modifier.height(10.dp))
+                OpalSmallButton(action, onClick, Modifier.fillMaxWidth())
             }
-        )
+        } else {
+            OpalListRow(title = title, subtitle = explanation, trailing = {
+                if (action != null) {
+                    Spacer(Modifier.size(10.dp))
+                    OpalSmallButton(action, onClick)
+                }
+            })
+        }
     }
 }
 
@@ -236,28 +250,36 @@ private fun OptionalPermissions() {
                 overlay = OpalPermissions.overlayEnabled(context)
             }
             OptionalRow("使用情况访问", usage, "允许查询应用使用情况") {
-                context.openSettings(OpalPermissions.usageSettings(context))
+                context.openSettings(SettingsPage.USAGE)
             }
             OptionalRow("悬浮窗", overlay, "旧版遮罩在其他应用上层显示") {
-                context.openSettings(OpalPermissions.overlaySettings(context))
+                context.openSettings(SettingsPage.APP_OVERLAY)
             }
         }
     }
 }
 
 @Composable
-private fun OptionalRow(title: String, granted: Boolean, purpose: String, onManage: () -> Unit) {
+private fun OptionalRow(title: String, granted: Boolean?, purpose: String, onManage: () -> Unit) {
     OpalDivider(Modifier.padding(horizontal = 16.dp))
-    OpalListRow(
-        title = title,
-        subtitle = (if (granted) "已开启" else "未开启") + " · " + purpose,
-        modifier = Modifier.padding(horizontal = 16.dp),
-        trailing = { OpalSmallButton(text = "管理", onClick = onManage) }
-    )
+    val status = when (granted) {
+        true -> "已开启"
+        false -> "未开启"
+        null -> "状态未知"
+    }
+    SettingItem(title, "$status · $purpose", "管理", onManage)
 }
 
-private fun Context.openSettings(intent: Intent) {
-    runCatching { startActivity(intent) }.onFailure {
-        Toast.makeText(this, "无法打开此页面，请在系统设置中手动检查权限", Toast.LENGTH_LONG).show()
+private fun Context.openSettings(target: SettingsPage) {
+    val opened = OpalPermissions.open(this, target)
+    if (opened == target) return
+    val instruction = when {
+        opened == null -> "请在系统设置中手动检查 breathe 权限"
+        target == SettingsPage.ACCESSIBILITY -> "请搜索「无障碍」，找到「breathe 拦截」"
+        target == SettingsPage.BATTERY -> "请查看 breathe 的电池设置"
+        target == SettingsPage.APP_OVERLAY -> "请在悬浮窗设置中找到 breathe"
+        target == SettingsPage.USAGE -> "请搜索「使用情况访问」"
+        else -> "请在应用管理中找到 breathe"
     }
+    Toast.makeText(this, instruction, Toast.LENGTH_LONG).show()
 }

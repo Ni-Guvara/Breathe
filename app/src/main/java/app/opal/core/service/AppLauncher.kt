@@ -40,25 +40,21 @@ object AppLauncher {
     private const val TAG = "OpalAppLauncher"
 
     /**
-     * Start exactly one launcher activity after explicit confirmation. Failure leaves the same
-     * pause active and undecided. Switching away grants neither package a new usage window.
+     * Dispatch only. Even a successful return may mean that a system confirmation opened.
+     * The service confirms foreground ownership before the pause is dismissed.
      */
-    fun redirect(context: Context, source: String, target: String, requestId: String?): Boolean {
+    fun requestRedirect(context: Context, source: String, target: String, requestId: String?): Boolean {
         val pauseId = requestId?.let {
             runCatching { UUID.fromString(it).leastSignificantBits }.getOrNull() ?: return false
         }
-        val repo = AppGraph.repository
-        val state = repo.state.value
+        val state = AppGraph.repository.state.value
         if (!state.authorizesRedirect(source, target, pauseId)) return false
         val service = OpalAccessibilityService.instance
+        if (requestId != null && service == null) return false
         if (state.apps.any { it.packageName == target && it.enabled } &&
             service?.canGuardRedirect(target) != true) return false
         val launch = AppGraph.catalog.launcherIntent(target) ?: return false
-        if (!start(context, launch)) return false
-
-        service?.redirectStarted(requestId, target)
-        repo.dismissPause(pauseId)
-        return true
+        return start(context, launch)
     }
 
     /** Returns true when an activity was successfully started. */

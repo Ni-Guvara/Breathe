@@ -40,7 +40,14 @@ class AppCatalog(context: Context) {
     /** Resolve the same launcher-visible entry as the picker. Never use a URL or app store. */
     internal fun launcherIntent(pkg: String): Intent? {
         if (pkg.isBlank() || pkg == selfPackage) return null
-        val entry = runCatching { launcherActivities(pkg).firstOrNull() }.getOrNull() ?: return null
+        val candidates = runCatching { launcherActivities(pkg) }.getOrNull().orEmpty()
+        if (candidates.isEmpty()) return null
+        // Prefer Android's front door over arbitrary query order (e.g. launcher aliases).
+        // Only accept an exported, enabled launcher component from the chosen package.
+        val frontDoor = runCatching { pm.getLaunchIntentForPackage(pkg)?.component }.getOrNull()
+        val entry = candidates.firstOrNull {
+            frontDoor?.packageName == pkg && frontDoor.className == it.activityInfo.name
+        } ?: candidates.first()
         return Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(pkg, entry.activityInfo.name)

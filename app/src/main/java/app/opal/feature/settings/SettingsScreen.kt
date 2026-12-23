@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -93,8 +94,10 @@ fun SettingsScreen(
                             color = OpalColors.Muted, fontSize = 13.sp
                         )
                     }
-                    Spacer(Modifier.size(12.dp))
-                    WaveMark(Modifier.size(width = 98.dp, height = 70.dp))
+                    if (LocalDensity.current.fontScale < 1.4f) {
+                        Spacer(Modifier.size(12.dp))
+                        WaveMark(Modifier.size(width = 98.dp, height = 70.dp))
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 OpalSmallButton(
