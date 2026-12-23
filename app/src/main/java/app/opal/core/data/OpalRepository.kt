@@ -11,8 +11,12 @@ import app.opal.core.model.FrictionMode
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.OpenAttempt
 import app.opal.core.model.OpenOutcome
+import app.opal.core.model.Prelude
+import app.opal.core.model.PreludeMode
 import app.opal.core.model.ScheduleWindow
 import app.opal.core.model.UserSettings
+import app.opal.core.model.canRedirect
+import app.opal.core.model.restoreApps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -23,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -62,6 +67,26 @@ internal fun OpalState.withFriction(mode: FrictionMode): OpalState = copy(
     apps = apps.map { it.copy(friction = mode, interventionMs = mode.waitSeconds * 1000) }
 )
 
+/** Validate the final graph, including all new apps, before publishing a single state change. */
+internal fun OpalState.withManagedApps(changes: List<ManagedApp>): OpalState {
+    val merged = apps.associateBy { it.packageName }.toMutableMap()
+    for (item in changes) {
+        merged[item.packageName] = item.copy(prelude = item.prelude.normalized())
+    }
+    val updated = merged.values.toList()
+    for (app in updated) {
+        if (app.prelude.mode == PreludeMode.REDIRECT) {
+            require(canRedirect(app.packageName, app.prelude.target, updated)) { "目标无效或形成循环" }
+        }
+    }
+    return copy(apps = updated)
+}
+
+internal fun OpalState.withPrelude(pkg: String, prelude: Prelude): OpalState {
+    val current = requireNotNull(apps.firstOrNull { it.packageName == pkg }) { "该应用已移除" }
+    return withManagedApps(listOf(current.copy(prelude = prelude)))
+}
+
 /**
  * Single source of truth, persisted as one JSON blob in DataStore.
  *
@@ -71,6 +96,7 @@ internal fun OpalState.withFriction(mode: FrictionMode): OpalState = copy(
 class OpalRepository(context: Context) {
 
     private val appContext = context.applicationContext
+    private val catalog = AppCatalog(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val key = stringPreferencesKey("state_json")
 
@@ -79,7 +105,8 @@ class OpalRepository(context: Context) {
 
     private val stateLock = Any()
     private val pendingChanges = mutableListOf<(OpalState) -> OpalState>()
-    private val writes = Channel<OpalState>(Channel.CONFLATED)
+    private val writes = Channel<Unit>(Channel.CONFLATED)
+    private val receipts = mutableListOf<CompletableDeferred<Unit>>()
     private val loaded = CompletableDeferred<Unit>()
     private val _loadFailed = MutableStateFlow(false)
     val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
@@ -99,16 +126,46 @@ class OpalRepository(context: Context) {
             }
             synchronized(stateLock) {
                 _state.value = pendingChanges.fold(restored) { state, change -> change(state) }
-                if (pendingChanges.isNotEmpty()) writes.trySend(_state.value)
+                if (pendingChanges.isNotEmpty()) writes.trySend(Unit)
                 pendingChanges.clear()
                 _ready.value = true
             }
             loaded.complete(Unit)
             // A single writer preserves mutation order; older snapshots cannot overwrite newer ones.
-            for (next in writes) {
+            for (signal in writes) {
+                // Keep acknowledgements for every explicit save, even when snapshots coalesce.
+                val (next, waiting) = synchronized(stateLock) {
+                    val pending = receipts.toList()
+                    receipts.clear()
+                    _state.value to pending
+                }
                 runCatching { appContext.opalDataStore.edit { prefs -> prefs[key] = encode(next) } }
-                    .onFailure { android.util.Log.e("OpalRepository", "Could not persist configuration", it) }
+                    .onSuccess { waiting.forEach { it.complete(Unit) } }
+                    .onFailure { error ->
+                        android.util.Log.e("OpalRepository", "Could not persist configuration", error)
+                        waiting.forEach { it.completeExceptionally(error) }
+                    }
             }
+        }
+    }
+
+    private suspend fun saveRules(transform: (OpalState) -> OpalState) {
+        awaitReady()
+        val receipt = CompletableDeferred<Unit>()
+        val (before, after) = synchronized(stateLock) {
+            val old = _state.value
+            val new = transform(old)
+            _state.value = new
+            receipts += receipt
+            writes.trySend(Unit)
+            old.apps to new.apps
+        }
+        try {
+            receipt.await()
+        } catch (error: java.io.IOException) {
+            // Preserve later edits and unrelated usage events if this write was unsuccessful.
+            changeState { if (it.apps == after) it.copy(apps = before) else it }
+            throw error
         }
     }
 
@@ -123,7 +180,7 @@ class OpalRepository(context: Context) {
             val next = transform(_state.value)
             if (next == _state.value) return
             _state.value = next
-            writes.trySend(next)
+            writes.trySend(Unit)
         }
     }
 
@@ -143,10 +200,22 @@ class OpalRepository(context: Context) {
     }
 
     suspend fun upsertApps(apps: List<ManagedApp>) {
-        update { current ->
-            val byPkg = current.apps.associateBy { it.packageName }.toMutableMap()
-            apps.forEach { byPkg[it.packageName] = it }
-            current.copy(apps = byPkg.values.toList())
+        val changes = apps.toList()
+        validateDestinations(changes.map { it.prelude })
+        saveRules { it.withManagedApps(changes) }
+    }
+
+    suspend fun setPrelude(pkg: String, prelude: Prelude) {
+        validateDestinations(listOf(prelude))
+        saveRules { it.withPrelude(pkg, prelude) }
+    }
+
+    // PackageManager calls run outside the state lock. The click rechecks availability.
+    private suspend fun validateDestinations(preludes: List<Prelude>) {
+        val targets = preludes.filter { it.mode == PreludeMode.REDIRECT }.map { it.target }.distinct()
+        if (targets.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            require(targets.all(catalog::canLaunch)) { "目标应用不可用" }
         }
     }
 
@@ -156,7 +225,10 @@ class OpalRepository(context: Context) {
 
     suspend fun updateApp(pkg: String, transform: (ManagedApp) -> ManagedApp) {
         update { current ->
-            current.copy(apps = current.apps.map { if (it.packageName == pkg) transform(it) else it })
+            val before = current.apps.firstOrNull { it.packageName == pkg } ?: return@update current
+            val after = transform(before)
+            require(after.packageName == pkg)
+            current.withManagedApps(listOf(after))
         }
     }
 
@@ -326,7 +398,7 @@ class OpalRepository(context: Context) {
     private fun decode(raw: String): OpalState {
         val o = JSONObject(raw)
         return OpalState(
-            apps = o.optJSONArray("apps").mapObjects(::appFromJson),
+            apps = restoreApps(o.optJSONArray("apps").mapObjects(::appFromJson)),
             schedules = o.optJSONArray("schedules").mapObjects(::scheduleFromJson),
             attempts = o.optJSONArray("attempts").mapObjects(::attemptFromJson),
             settings = o.optJSONObject("settings")?.let(::settingsFromJson) ?: UserSettings(),
@@ -348,6 +420,16 @@ class OpalRepository(context: Context) {
         put("ms", a.interventionMs ?: -1)
         put("friction", a.friction.name)
         put("reason", a.reason ?: "")
+        if (a.prelude.mode != PreludeMode.NONE) {
+            put("prelude", JSONObject().apply {
+                put("mode", a.prelude.mode.name)
+                when (a.prelude.mode) {
+                    PreludeMode.REDIRECT -> put("target", a.prelude.target)
+                    PreludeMode.MESSAGE -> put("message", a.prelude.message)
+                    PreludeMode.NONE -> Unit
+                }
+            })
+        }
     }
 
     private fun appFromJson(o: JSONObject) = ManagedApp(
@@ -360,7 +442,14 @@ class OpalRepository(context: Context) {
         interventionMs = o.optInt("ms", -1).takeIf { it >= 0 },
         friction = runCatching { FrictionMode.valueOf(o.optString("friction")) }
             .getOrDefault(FrictionMode.WAIT_10S),
-        reason = o.optString("reason").takeIf { it.isNotBlank() }
+        reason = o.optString("reason").takeIf { it.isNotBlank() },
+        prelude = o.optJSONObject("prelude")?.let { p ->
+            Prelude(
+                mode = PreludeMode.entries.firstOrNull { it.name == p.opt("mode") } ?: PreludeMode.NONE,
+                target = p.opt("target") as? String ?: "",
+                message = p.opt("message") as? String ?: ""
+            )
+        } ?: Prelude()
     )
 
     private fun scheduleToJson(w: ScheduleWindow) = JSONObject().apply {

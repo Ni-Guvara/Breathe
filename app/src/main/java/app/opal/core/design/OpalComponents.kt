@@ -2,9 +2,7 @@ package app.opal.core.design
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -31,8 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -40,34 +36,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Base canvas + the two large radial glows from `.phone.opal:before`. */
 @Composable
 fun OpalBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(modifier.fillMaxSize().background(OpalColors.Base)) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(
-                Brush.radialGradient(
-                    colors = listOf(OpalColors.GlowA, Color.Transparent),
-                    center = Offset(size.width * 0.9f, 0f),
-                    radius = size.width * 1.1f
-                )
-            )
-            drawRect(
-                Brush.radialGradient(
-                    colors = listOf(OpalColors.GlowB, Color.Transparent),
-                    center = Offset(0f, size.height * 0.75f),
-                    radius = size.width * 0.95f
-                )
-            )
-        }
         content()
     }
 }
 
-/** `.card` — no border, radius 22, translucent panel, 18dp padding. */
 @Composable
 fun OpalCard(
     modifier: Modifier = Modifier,
@@ -86,11 +64,9 @@ fun OpalCard(
             modifier = Modifier.fillMaxWidth().padding(contentPadding),
             content = content
         )
-        CardTopHighlight(Modifier.align(Alignment.TopCenter))
     }
 }
 
-/** `.rule-card` — the one gradient surface in the product. */
 @Composable
 fun OpalRuleCard(
     modifier: Modifier = Modifier,
@@ -101,21 +77,13 @@ fun OpalRuleCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OpalDimens.CardRadius))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(OpalColors.RuleStart, OpalColors.RuleEnd),
-                    start = Offset.Zero,
-                    end = Offset(900f, 320f)
-                )
-            )
-            .border(1.dp, Color(0x12AFC7FF), RoundedCornerShape(OpalDimens.CardRadius))
+            .background(OpalColors.RuleStart)
             .then(if (onClick != null) Modifier.clickableNoRipple(true, onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         content = content
     )
 }
 
-/** `.primary` — 54dp pill with the ice→accent gradient and dark navy ink. */
 @Composable
 fun OpalPrimaryButton(
     text: String,
@@ -126,19 +94,9 @@ fun OpalPrimaryButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(OpalDimens.PrimaryHeight)
+            .heightIn(min = OpalDimens.PrimaryHeight)
             .clip(RoundedCornerShape(OpalDimens.PrimaryRadius))
-            .background(
-                if (enabled) {
-                    Brush.linearGradient(
-                        colors = listOf(OpalColors.PrimaryStart, OpalColors.PrimaryEnd),
-                        start = Offset.Zero,
-                        end = Offset(700f, 420f)
-                    )
-                } else {
-                    Brush.linearGradient(listOf(OpalColors.StrokeSoft, OpalColors.StrokeSoft))
-                }
-            )
+            .background(if (enabled) OpalColors.Text else OpalColors.StrokeSoft)
             .clickableNoRipple(enabled, onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -146,12 +104,13 @@ fun OpalPrimaryButton(
             text = text,
             color = if (enabled) OpalColors.PrimaryInk else OpalColors.Quiet,
             fontSize = OpalType.Button,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             fontWeight = FontWeight.SemiBold
         )
     }
 }
 
-/** `.smallbtn` — quiet 48dp action used inside rows. */
 @Composable
 fun OpalSmallButton(
     text: String,
@@ -161,23 +120,22 @@ fun OpalSmallButton(
 ) {
     Box(
         modifier = modifier
-            .height(OpalDimens.SmallButtonHeight)
+            .heightIn(min = OpalDimens.SmallButtonHeight)
             .clip(RoundedCornerShape(OpalDimens.SmallButtonRadius))
-            .background(Color(0x09B4D6DE))
+            .background(if (accent) OpalColors.RuleStart else OpalColors.SearchField)
             .clickableNoRipple(true, onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = if (accent) OpalColors.Accent else OpalColors.Text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
+            color = OpalColors.Text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
 
-/** `.ghost` — text-only exit. */
 @Composable
 fun OpalGhostButton(
     text: String,
@@ -201,7 +159,6 @@ fun OpalGhostButton(
     }
 }
 
-/** `.chip` — no border, 5% accent fill. */
 @Composable
 fun OpalChip(
     text: String,
@@ -214,11 +171,10 @@ fun OpalChip(
             .background(accent.copy(alpha = 0.05f))
             .padding(horizontal = 11.dp, vertical = 8.dp)
     ) {
-        Text(text, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
-/** Section title (14sp / 550) with an optional text action on the right. */
 @Composable
 fun OpalSectionHeader(
     title: String,
@@ -236,13 +192,13 @@ fun OpalSectionHeader(
             title,
             color = OpalColors.Text,
             fontSize = OpalType.SectionTitle,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.SemiBold
         )
         when {
             action != null -> Text(
                 text = "$action ›",
                 color = OpalColors.Accent,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 modifier = Modifier
                     .clickableNoRipple(onAction != null) { onAction?.invoke() }
                     .padding(vertical = 12.dp)
@@ -252,10 +208,10 @@ fun OpalSectionHeader(
     }
 }
 
-/** `.micro` — 11sp with 0.07em tracking. */
 @Composable
 fun OpalMicro(text: String, modifier: Modifier = Modifier, color: Color = OpalColors.Quiet) {
     Text(
+        modifier = modifier,
         text = text,
         color = color,
         fontSize = OpalType.Micro,
@@ -264,7 +220,6 @@ fun OpalMicro(text: String, modifier: Modifier = Modifier, color: Color = OpalCo
     )
 }
 
-/** `.live-label` — accent dot + caption, used for the protection state. */
 @Composable
 fun OpalLiveLabel(
     text: String,
@@ -285,11 +240,10 @@ fun OpalLiveLabel(
                 .background(color)
         )
         Spacer(Modifier.width(7.dp))
-        Text(text, color = color, fontSize = 11.sp)
+        Text(text, color = color, fontSize = 13.sp)
     }
 }
 
-/** `.statline` — three figures separated by hairlines. */
 @Composable
 fun OpalStatLine(
     first: Pair<String, String>,
@@ -320,13 +274,12 @@ private fun StatCell(label: String, value: String, modifier: Modifier) {
             value,
             color = OpalColors.Text,
             fontSize = OpalType.StatValue,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
         )
     }
 }
 
-/** `.appicon` — rounded 9–21dp tile with a tinted glyph. */
 @Composable
 fun OpalAppBadge(
     label: String,
@@ -352,12 +305,11 @@ fun OpalAppBadge(
             text = label.take(1),
             color = fg,
             fontSize = (size.value / 2.6f).sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
 
-/** `.activity-row` — bottom hairline, tabular duration on the right. */
 @Composable
 fun OpalActivityRow(
     packageName: String?,
@@ -376,9 +328,9 @@ fun OpalActivityRow(
         AppIcon(packageName, label, 29.dp, tintIndex)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, color = OpalColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = OpalColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(3.dp))
-            Text(subtitle, color = OpalColors.Muted, fontSize = 12.sp)
+            Text(subtitle, color = OpalColors.Muted, fontSize = 13.sp)
         }
         Text(
             trailing,
@@ -394,7 +346,6 @@ fun OpalDivider(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(OpalColors.Stroke))
 }
 
-/** `.listrow` — 72dp min height, 14sp label, 12sp sub. */
 @Composable
 fun OpalListRow(
     title: String,
@@ -412,17 +363,16 @@ fun OpalListRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = OpalColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(subtitle, color = OpalColors.Muted, fontSize = 12.sp)
+                Text(subtitle, color = OpalColors.Muted, fontSize = 13.sp)
             }
         }
         if (trailing != null) trailing()
     }
 }
 
-/** CSS `button:active{transform:scale(.97)}` for every tappable surface. */
 @Composable
 fun Modifier.clickableNoRipple(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
@@ -442,7 +392,6 @@ fun Modifier.clickableNoRipple(enabled: Boolean = true, onClick: () -> Unit): Mo
         )
 }
 
-/** `.page` padding container. */
 @Composable
 fun OpalPage(
     modifier: Modifier = Modifier,

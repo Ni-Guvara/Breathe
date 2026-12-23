@@ -1,24 +1,11 @@
 package app.opal.navigation
 
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-import app.opal.feature.friction.RulesScreen
+import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
@@ -27,11 +14,17 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -39,12 +32,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.compose.ui.platform.LocalContext
-import app.opal.core.service.OpalPermissions
 import app.opal.core.design.OpalColors
 import app.opal.core.design.OpalDimens
+import app.opal.core.service.OpalPermissions
 import app.opal.feature.addapps.AddAppsScreen
 import app.opal.feature.friction.FrictionScreen
+import app.opal.feature.friction.RulesScreen
 import app.opal.feature.home.HomeScreen
 import app.opal.feature.permissions.PermissionsScreen
 import app.opal.feature.settings.SettingsScreen
@@ -56,6 +49,7 @@ object Routes {
     const val STATS = "stats"
     const val ME = "me"
     const val ADD_APPS = "add_apps"
+    const val EDIT_APP = "edit/{pkg}"
     const val PERMISSIONS = "permissions"
     const val FRICTION = "friction"
 }
@@ -100,7 +94,10 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
             composable(Routes.RULES) {
                 RulesScreen(
                     onAddApps = { navController.navigate(Routes.ADD_APPS) },
-                    onOpenFriction = { navController.navigate(Routes.FRICTION) }
+                    onOpenFriction = { navController.navigate(Routes.FRICTION) },
+                    onEditApp = { pkg ->
+                        navController.navigate("edit/" + Uri.encode(pkg)) { launchSingleTop = true }
+                    }
                 )
             }
             composable(Routes.STATS) {
@@ -113,6 +110,12 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                 )
             }
             composable(Routes.ADD_APPS) { AddAppsScreen(onDone = { navController.popBackStack() }) }
+            composable(Routes.EDIT_APP) { entry ->
+                AddAppsScreen(
+                    onDone = { navController.popBackStack() },
+                    editPackage = entry.arguments?.getString("pkg")
+                )
+            }
             composable(Routes.PERMISSIONS) {
                 PermissionsScreen(
                     onBack = { navController.popBackStack() },
@@ -140,8 +143,9 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                         }
                     }
                 },
-                modifier = Modifier
-                    .padding(horizontal = OpalDimens.BottomBarInset, vertical = 10.dp)
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+                    .padding(horizontal = OpalDimens.BottomBarInset, vertical = 8.dp)
+                    .widthIn(max = 540.dp)
             )
         }
     }
@@ -153,47 +157,47 @@ private fun OpalBottomBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(OpalDimens.BottomBarHeight)
-            .background(Color(0xEB1C2941), RoundedCornerShape(OpalDimens.BottomBarRadius))
-            .border(1.dp, Color(0x12BAD7DE), RoundedCornerShape(OpalDimens.BottomBarRadius)),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
+    BoxWithConstraints(
+        modifier.fillMaxWidth()
+            .shadow(5.dp, CircleShape)
+            .background(OpalColors.Text, CircleShape)
+            .padding(6.dp)
     ) {
-        tabs.forEach { tab ->
-            val selected = current == tab.route
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .size(width = 72.dp, height = 56.dp)
-                    .selectable(selected, role = Role.Tab) { onSelect(tab.route) },
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (selected) {
-                        Box(
-                            Modifier
-                                .size(width = 43.dp, height = 28.dp)
-                                .background(
-                                    OpalColors.Accent.copy(alpha = 0.07f),
-                                    RoundedCornerShape(12.dp)
-                                )
-                        )
+        // Reserve a full touch target for every tab. Tall text stacks below its icon.
+        val inline = maxWidth / tabs.size >= 42.dp + with(LocalDensity.current) { 28.sp.toDp() }
+        Row(
+            Modifier.fillMaxWidth().selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = current == tab.route
+                val ink = if (selected) OpalColors.Text else OpalColors.Base
+                val surface = if (selected) OpalColors.Gold else OpalColors.Text
+                Box(
+                    Modifier.weight(1f)
+                        .heightIn(min = OpalDimens.BottomBarHeight - 12.dp)
+                        .clip(CircleShape)
+                        .background(surface)
+                        .selectable(selected, role = Role.Tab) { onSelect(tab.route) }
+                        .padding(vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (inline) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(tab.icon, contentDescription = null, tint = ink, modifier = Modifier.size(21.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(tab.label, fontSize = 13.sp, lineHeight = 17.sp,
+                                fontWeight = FontWeight.Bold, color = ink)
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(tab.icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.height(2.dp))
+                            Text(tab.label, fontSize = 12.sp, lineHeight = 15.sp,
+                                fontWeight = FontWeight.Bold, color = ink)
+                        }
                     }
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = null,
-                        tint = if (selected) OpalColors.Accent else OpalColors.Quiet,
-                        modifier = Modifier.size(21.dp)
-                    )
                 }
-                Text(
-                    text = tab.label,
-                    color = if (selected) OpalColors.Accent else OpalColors.Quiet,
-                    fontSize = 10.sp
-                )
             }
         }
     }

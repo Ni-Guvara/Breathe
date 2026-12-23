@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -20,7 +22,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,6 +45,8 @@ import app.opal.core.design.OpalGhostButton
 import app.opal.core.design.OpalListRow
 import app.opal.core.design.OpalPrimaryButton
 import app.opal.core.design.OpalSmallButton
+import app.opal.core.design.OpalRuleCard
+import app.opal.core.design.SunFace
 import app.opal.core.design.opalEnter
 import app.opal.core.model.ProtectionStatus
 import app.opal.core.model.protectionStatus
@@ -80,52 +86,58 @@ fun PermissionsScreen(
                 .padding(horizontal = OpalDimens.PageH)
                 .opalEnter()
         ) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(OpalDimens.PageTop))
             Text("保护权限", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
             Spacer(Modifier.height(18.dp))
 
-            OpalCard {
-                Text("无障碍服务", style = MaterialTheme.typography.titleMedium, color = OpalColors.Text)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "breathe 通过无障碍服务识别当前应用，在你打开所选应用时显示暂停页。不会采集输入内容或聊天内容。你可以随时在系统设置中关闭。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OpalColors.Muted
-                )
-                Spacer(Modifier.height(16.dp))
-                OpalDivider()
-                Spacer(Modifier.height(16.dp))
+            OpalRuleCard {
+                Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SunFace(modifier = Modifier.size(48.dp))
+                    Spacer(Modifier.size(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("无障碍服务", color = OpalColors.Muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            when (status) {
+                                ProtectionStatus.NEED_PERMISSION -> "未授权，保护未开启"
+                                ProtectionStatus.DISCONNECTED -> "已授权，服务未连接"
+                                ProtectionStatus.NO_APPS -> "已连接，待添加应用"
+                                ProtectionStatus.ACTIVE -> "已连接，保护 $appCount 个应用"
+                            },
+                            color = if (ready) OpalColors.Text else OpalColors.Accent,
+                            fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 Text(
                     when (status) {
-                        ProtectionStatus.NEED_PERMISSION -> "未授权 · 保护未生效"
-                        ProtectionStatus.DISCONNECTED -> "已授权 · 服务未连接"
-                        ProtectionStatus.NO_APPS -> "服务已连接 · 尚未添加应用"
-                        ProtectionStatus.ACTIVE -> "服务已连接 · 已选择 ${appCount} 个应用"
-                    },
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = if (ready) OpalColors.Ice else OpalColors.Coral,
-                    fontSize = 15.sp
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    when (status) {
-                        ProtectionStatus.NEED_PERMISSION -> "在系统无障碍设置中找到「$serviceName」，开启后回到这里。"
-                        ProtectionStatus.DISCONNECTED -> "刚开启时请稍等。如果仍未连接，请在系统设置中关闭「$serviceName」再重新开启。"
-                        ProtectionStatus.NO_APPS -> "还需在「概览」添加想要暂停的应用。"
-                        ProtectionStatus.ACTIVE -> "打开一个已选应用，检查暂停页是否出现。"
+                        ProtectionStatus.NEED_PERMISSION -> "在系统无障碍设置中开启「$serviceName」，再回到这里。"
+                        ProtectionStatus.DISCONNECTED -> "刚开启请稍等。仍未连接？在系统设置中关闭「$serviceName」后重新开启。"
+                        ProtectionStatus.NO_APPS -> "到「概览」添加要暂停的应用。"
+                        ProtectionStatus.ACTIVE -> "打开已选应用，试试暂停页。"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = OpalColors.Muted
+                    color = OpalColors.Text
                 )
             }
-
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "breathe 通过无障碍服务识别当前应用，打开所选应用时显示暂停页。不采集输入或聊天内容，可随时在系统设置中关闭。",
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OpalColors.Muted
+            )
+            Spacer(Modifier.height(16.dp))
             OpalPrimaryButton(
                 text = when (status) {
-                    ProtectionStatus.NEED_PERMISSION -> "去开启无障碍服务"
+                    ProtectionStatus.NEED_PERMISSION -> "开启无障碍服务"
                     ProtectionStatus.DISCONNECTED -> "检查无障碍服务"
-                    ProtectionStatus.NO_APPS -> if (hasBack) "返回上一页" else "去概览添加应用"
-                    ProtectionStatus.ACTIVE -> if (hasBack) "返回上一页" else "进入概览"
+                    ProtectionStatus.NO_APPS -> if (hasBack) "返回" else "去概览添加应用"
+                    ProtectionStatus.ACTIVE -> if (hasBack) "返回" else "进入概览"
                 },
                 onClick = {
                     if (!ready) {
@@ -152,6 +164,8 @@ fun PermissionsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            Text("后台运行", style = MaterialTheme.typography.titleMedium, color = OpalColors.Text)
+            Spacer(Modifier.height(10.dp))
             BackgroundHelp()
             Spacer(Modifier.height(OpalDimens.CardGap))
             OptionalPermissions()
@@ -170,8 +184,8 @@ private fun BackgroundHelp() {
     OpalCard(contentPadding = 0.dp) {
         if (MiuiCompat.isMiui) {
             OpalListRow(
-                title = "小米后台弹出与自启动",
-                subtitle = "若暂停页没有出现，请手动核对「后台弹出界面」和「自启动」。此处无法读取开关状态。",
+                title = "小米后台权限",
+                subtitle = "暂停页没出现？请手动核对「后台弹出界面」和「自启动」，这里无法读取状态。",
                 modifier = Modifier.padding(horizontal = 16.dp),
                 trailing = {
                     OpalSmallButton(text = "去核对", onClick = {
@@ -184,9 +198,9 @@ private fun BackgroundHelp() {
             OpalDivider(Modifier.padding(horizontal = 16.dp))
         }
         OpalListRow(
-            title = "后台运行帮助",
-            subtitle = if (exempt) "已允许忽略电池优化。若保护中断，请检查无障碍服务是否仍在运行。"
-            else "若服务经常断开，可尝试允许 breathe 忽略电池优化。",
+            title = "电池优化",
+            subtitle = if (exempt) "已忽略电池优化。若保护中断，请检查无障碍服务。"
+            else "服务经常断开时，可尝试忽略电池优化。",
             modifier = Modifier.padding(horizontal = 16.dp),
             trailing = {
                 if (!exempt) {
@@ -205,7 +219,7 @@ private fun OptionalPermissions() {
     OpalCard(contentPadding = 0.dp) {
         OpalListRow(
             title = "可选权限",
-            subtitle = "基础暂停无需开启这两项权限",
+            subtitle = "基础暂停无需开启",
             modifier = Modifier.padding(horizontal = 16.dp),
             onClick = { expanded = !expanded },
             trailing = {
@@ -223,7 +237,7 @@ private fun OptionalPermissions() {
             OptionalRow("使用情况访问", usage, "允许查询应用使用情况") {
                 context.openSettings(OpalPermissions.usageSettings(context))
             }
-            OptionalRow("在其他应用上层显示", overlay, "旧版遮罩使用的悬浮窗权限") {
+            OptionalRow("悬浮窗", overlay, "旧版遮罩在其他应用上层显示") {
                 context.openSettings(OpalPermissions.overlaySettings(context))
             }
         }

@@ -51,7 +51,7 @@ enum class OpenOutcome {
     /** Shorter than the threshold, or ended by switching apps. */
     IMPULSE,
 
-    /** The pause screen was shown and the user went home without entering. */
+    /** The user chose home or another app instead of entering the original app. */
     DISMISSED,
 
     /** A confirmed pause without a recorded choice yet. */
@@ -68,7 +68,8 @@ data class ManagedApp(
     val graceSeconds: Int = 60,
     val interventionMs: Int? = null,
     val friction: FrictionMode = FrictionMode.BREATHING,
-    val reason: String? = null
+    val reason: String? = null,
+    val prelude: Prelude = Prelude()
 )
 
 data class ScheduleWindow(

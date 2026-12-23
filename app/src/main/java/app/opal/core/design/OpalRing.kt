@@ -9,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -19,10 +18,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * The one hero of the product: a 4dp glass ring with a dashed tick halo and a
- * blue gradient arc. Source: `.opal .ring` in opal-refined.css.
- */
 @Composable
 fun OpalRing(
     progress: Float,
@@ -35,9 +30,6 @@ fun OpalRing(
     showTicks: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val sweep = Brush.sweepGradient(
-        colors = listOf(OpalColors.Ice, OpalColors.Accent, OpalColors.Ice)
-    )
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val stroke = strokeWidth.toPx()
@@ -73,33 +65,9 @@ fun OpalRing(
             )
 
             if (p > 0f) {
-                // thick rings need a capped glow, otherwise the passes turn into blobs
-                val wideGlow = minOf(stroke * 4.5f, 26.dp.toPx())
-                val midGlow = minOf(stroke * 2.2f, 17.dp.toPx())
                 rotate(-90f, pivot = center) {
-                    // glow passes
                     drawArc(
-                        brush = sweep,
-                        startAngle = 0f,
-                        sweepAngle = 360f * p,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        alpha = 0.10f,
-                        style = Stroke(width = wideGlow, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        brush = sweep,
-                        startAngle = 0f,
-                        sweepAngle = 360f * p,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        alpha = 0.20f,
-                        style = Stroke(width = midGlow, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        brush = sweep,
+                        color = OpalColors.Sun,
                         startAngle = 0f,
                         sweepAngle = 360f * p,
                         useCenter = false,
@@ -113,7 +81,7 @@ fun OpalRing(
                     center.x + (radius * cos(rad)).toFloat(),
                     center.y + (radius * sin(rad)).toFloat()
                 )
-                drawCircle(color = OpalColors.Ice, radius = stroke * 0.55f, center = dot)
+                drawCircle(color = OpalColors.Text, radius = stroke * 0.82f, center = dot)
             }
         }
         content()
@@ -136,7 +104,7 @@ fun OpalBreathClock(
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val radius = this.size.minDimension / 2f - 1.dp.toPx()
             drawCircle(
-                color = Color(0x10B9CCFF),
+                color = OpalColors.StrokeSoft,
                 radius = radius,
                 center = center,
                 style = Stroke(width = 1.dp.toPx())

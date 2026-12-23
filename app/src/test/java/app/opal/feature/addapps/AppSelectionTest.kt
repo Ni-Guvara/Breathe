@@ -1,5 +1,10 @@
 package app.opal.feature.addapps
 
+import app.opal.core.data.InstalledApp
+import app.opal.core.model.FrictionMode
+import app.opal.core.model.ManagedApp
+import app.opal.core.model.Prelude
+import app.opal.core.model.PreludeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -132,5 +137,60 @@ class AppSelectionTest {
                 emptySet()
             )
         )
+    }
+
+    @Test
+    fun eachPendingPackageGetsItsOwnDraftAndKeepsTheSavedPausePolicy() {
+        val installed = listOf("a", "b", "c", "d").associateWith { InstalledApp(it, "Same label") }
+        val route = Prelude(PreludeMode.REDIRECT, target = "b")
+        val note = Prelude(PreludeMode.MESSAGE, message = "Read one page")
+        val batch = pendingApps(
+            listOf("d", "a", "stale", "b", "a", "c"), installed, setOf("c"),
+            mapOf("a" to route, "b" to note, "stale" to note), FrictionMode.WAIT_10S
+        )
+        assertEquals(listOf("d", "a", "b"), batch.map { it.packageName })
+        assertEquals(listOf(Prelude(), route, note), batch.map { it.prelude })
+        assertTrue(batch.all { it.friction == FrictionMode.WAIT_10S })
+    }
+
+    @Test
+    fun choicesPreventLoopsAcrossPendingAndPreviouslySavedApps() {
+        val installed = listOf("a", "b", "c", "d").associateWith { InstalledApp(it, it) }
+        val saved = ManagedApp("a", "a", prelude = Prelude(PreludeMode.REDIRECT, target = "b"))
+        val batch = pendingApps(
+            listOf("b", "c"), installed, setOf("a"),
+            mapOf("b" to Prelude(PreludeMode.REDIRECT, target = "c")), FrictionMode.BREATHING
+        )
+        val allowed = redirectChoices("c", installed.values.toList(), listOf(saved) + batch)
+        assertEquals(listOf("d"), allowed.map { it.packageName })
+        val cancelled = redirectChoices("c", installed.values.toList(), listOf(saved))
+        assertEquals(listOf("a", "b", "d"), cancelled.map { it.packageName })
+    }
+
+    @Test
+    fun reselectingRestoresTheDraftWithoutAddingUnselectedRules() {
+        val installed = listOf("a", "b", "c").associateWith { InstalledApp(it, it) }
+        val note = Prelude(PreludeMode.MESSAGE, message = "See you later")
+        val route = Prelude(PreludeMode.REDIRECT, target = "c")
+        val drafts = mapOf("a" to note, "b" to route)
+        val reduced = toggleSelection(listOf("a", "b"), "a")
+        val first = pendingApps(reduced, installed, emptySet(), drafts, FrictionMode.BREATHING)
+        assertEquals(listOf(route), first.map { it.prelude })
+        assertTrue(canRestoreDraft("a", note, installed.keys, first))
+        val restored = pendingApps(toggleSelection(reduced, "a"), installed, emptySet(), drafts, FrictionMode.BREATHING)
+        assertEquals(listOf(route, note), restored.map { it.prelude })
+        assertTrue(canRestoreDraft("b", route, installed.keys, restored))
+    }
+
+    @Test
+    fun deactivatedDraftCannotRejoinAnExistingChainOrReopenAnUninstalledTarget() {
+        val route = Prelude(PreludeMode.REDIRECT, target = "b")
+        val apps = setOf("a", "b", "c")
+        val managed = ManagedApp("b", "B", prelude = Prelude(PreludeMode.REDIRECT, target = "c"))
+        val pending = ManagedApp("c", "C", prelude = Prelude(PreludeMode.REDIRECT, target = "a"))
+        assertFalse(canRestoreDraft("a", route, apps, listOf(managed, pending)))
+        assertFalse(canRestoreDraft("a", route, apps - "b", emptyList()))
+        assertTrue(canRestoreDraft("a", route, apps, listOf(managed)))
+        assertTrue(canRestoreDraft("a", null, apps, listOf(managed, pending)))
     }
 }

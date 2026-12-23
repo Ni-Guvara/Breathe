@@ -1,53 +1,23 @@
 package app.opal.feature.home
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import app.opal.core.design.formatDuration
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.opal.AppGraph
-import app.opal.core.design.AppIcon
-import app.opal.core.design.OpalActivityRow
-import app.opal.core.design.OpalBackground
-import app.opal.core.design.OpalCard
-import app.opal.core.design.OpalColors
-import app.opal.core.design.OpalDimens
-import app.opal.core.design.OpalDivider
-import app.opal.core.design.OpalLiveLabel
-import app.opal.core.design.OpalMicro
-import app.opal.core.design.OpalPrimaryButton
-import app.opal.core.design.OpalRing
-import app.opal.core.design.OpalRuleCard
-import app.opal.core.design.OpalSectionHeader
-import app.opal.core.design.OpalStatLine
-import app.opal.core.design.clickableNoRipple
-import app.opal.core.design.opalEnter
-import app.opal.core.design.rememberUsageDate
+import app.opal.core.design.*
+import app.opal.feature.intervention.PreviewActivity
 import app.opal.core.model.AnalyticsTotals
 import app.opal.core.model.FrictionMode
+import app.opal.core.model.PreludeMode
 import app.opal.core.model.ProtectionStatus
 import app.opal.core.model.aggregateUsage
 import app.opal.feature.permissions.rememberProtectionStatus
@@ -82,171 +52,128 @@ fun HomeScreen(
         }
     }
 
+    val context = LocalContext.current
+    val empty = managed.isEmpty()
+    val daily = summary?.daily
+    val hasData = daily != null && (daily.pauses > 0 || daily.opens > 0 || daily.screenMs > 0)
+    val disconnected = status == ProtectionStatus.DISCONNECTED
+    val sample = managed.firstOrNull { it.prelude.mode != PreludeMode.NONE }
+        ?: managed.firstOrNull()
+
     OpalBackground {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = OpalDimens.PageH)
-                .opalEnter()
-        ) {
-            Spacer(Modifier.height(20.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val height = maxHeight
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .heightIn(min = height).padding(horizontal = OpalDimens.PageH).opalEnter(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("概览", style = MaterialTheme.typography.headlineMedium, color = OpalColors.Text)
-                if (active) OpalLiveLabel("保护已开启")
-            }
-            Spacer(Modifier.height(18.dp))
-
-            when {
-                managed.isEmpty() -> Unit
-                status == ProtectionStatus.NEED_PERMISSION -> SetupCard(
-                    title = "已选 ${managed.size} 个应用，保护还未开启",
-                    detail = "开启无障碍服务后，breathe 才能在你打开所选应用时显示暂停页。",
-                    action = "开启无障碍服务",
-                    onClick = onOpenPermissions
-                )
-                status == ProtectionStatus.DISCONNECTED -> SetupCard(
-                    title = "无障碍服务未连接",
-                    detail = "已获得授权，但暂时无法显示暂停页。若服务一直未连接，请检查系统设置。",
-                    action = "检查无障碍服务",
-                    onClick = onOpenPermissions
-                )
-                active -> summary?.let { SavingsOverview(it) }
-            }
-
-            if (managed.isEmpty()) {
-                OpalRuleCard(onClick = onAddApps) {
-                    Text("选择要暂停的应用", color = OpalColors.Text, fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "先选一个你常常不自觉点开的应用。之后可以随时添加或移除。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OpalColors.Muted
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Text("添加应用  ›", color = OpalColors.Ice, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Wordmark()
+                    when {
+                        empty -> OpalChip("概览")
+                        active -> OpalLiveLabel("保护中")
+                        else -> OpalChip(if (disconnected) "服务未连接" else "保护未开启")
+                    }
                 }
-            } else {
+                Spacer(Modifier.weight(1f))
+                val sunHeight = when {
+                    empty -> (height * .41f).coerceIn(185.dp, 295.dp)
+                    active && hasData -> 145.dp
+                    else -> (height * .30f).coerceIn(150.dp, 230.dp)
+                }
                 Spacer(Modifier.height(16.dp))
-                OpalSectionHeader(title = "暂停方式", action = "管理应用", onAction = onAddApps)
-                Spacer(Modifier.height(4.dp))
-                OpalRuleCard(onClick = onOpenFriction) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            frictionHeadline(managed.first().friction),
-                            color = OpalColors.Text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("更改 ›", color = OpalColors.Ice, fontSize = 13.sp)
-                    }
-                    Spacer(Modifier.height(15.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        managed.take(4).forEachIndexed { index, app ->
-                            AppIcon(app.packageName, app.label, 29.dp, index)
-                            Spacer(Modifier.width(5.dp))
+                SunHero(Modifier.fillMaxWidth().height(sunHeight))
+                Spacer(Modifier.height(16.dp))
+                val headline = when {
+                    empty -> "先呼吸，再决定。"
+                    !active -> "就差一步了。"
+                    daily != null && daily.pauses > 0 -> "今天停了 ${daily.pauses} 次"
+                    else -> "慢一点，也很好。"
+                }
+                Text(headline, color = OpalColors.Text, fontSize = 32.sp, lineHeight = 41.sp,
+                    fontWeight = FontWeight.Black, letterSpacing = (-1).sp, textAlign = TextAlign.Center)
+                if (!active || !hasData) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(when {
+                        empty -> "选个总忍不住点开的应用，试试暂停。"
+                        disconnected -> "服务已断开，暂时无法暂停。"
+                        !active -> "开启无障碍服务，保护已选的 ${managed.size} 个应用。"
+                        else -> "打开已选应用时，我会提醒你。"
+                    }, color = OpalColors.Muted, fontSize = 15.sp, lineHeight = 22.sp,
+                        textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.weight(1f))
+                if (!active) {
+                    OpalPrimaryButton(
+                        text = when {
+                            empty -> "选择应用"
+                            disconnected -> "检查无障碍服务"
+                            else -> "开启无障碍服务"
+                        },
+                        onClick = if (empty) onAddApps else onOpenPermissions
+                    )
+                }
+                if (active && hasData) summary?.let { SavingsOverview(it, onOpenStats) }
+                if (!empty) {
+                    Spacer(Modifier.height(14.dp))
+                    OpalRuleCard {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                                managed.take(3).forEachIndexed { index, app ->
+                                    AppIcon(app.packageName, app.label, 36.dp, index)
+                                }
+                            }
+                            OpalSmallButton("管理应用 · ${managed.size}", onAddApps)
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (managed.size == 1) managed.first().label else "共 ${managed.size} 个应用",
-                            color = OpalColors.Muted,
-                            fontSize = 12.sp
-                        )
+                        Spacer(Modifier.height(10.dp))
+                        OpalDivider()
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickableNoRipple(onClick = onOpenFriction).padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(frictionHeadline(managed.first().friction), color = OpalColors.Text,
+                                fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            Text("更改  ›", color = OpalColors.Ice, fontSize = 14.sp)
+                        }
                     }
                 }
+                OpalGhostButton("预览暂停页", onClick = { PreviewActivity.start(context, sample = sample) })
+                summary?.paused?.takeIf { it.isNotEmpty() }?.let {
+                    OpalSectionHeader("今日暂停", action = "统计", onAction = onOpenStats)
+                    PausedApps(it)
+                }
+                Spacer(Modifier.height(20.dp))
             }
-
-            val paused = summary?.paused.orEmpty()
-            if (paused.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                OpalSectionHeader(title = "今天的暂停", action = "查看统计", onAction = onOpenStats)
-                Spacer(Modifier.height(2.dp))
-                PausedApps(paused)
-            }
-            Spacer(Modifier.height(32.dp))
         }
     }
 }
 
 @Composable
-private fun SetupCard(title: String, detail: String, action: String, onClick: () -> Unit) {
-    OpalCard {
-        Text(
-            title,
-            color = OpalColors.Text,
-            fontSize = 19.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = OpalColors.Muted)
-        Spacer(Modifier.height(18.dp))
-        OpalPrimaryButton(text = action, onClick = onClick)
-    }
-}
-
-@Composable
-private fun SavingsOverview(summary: HomeSummary) {
+private fun SavingsOverview(summary: HomeSummary, onOpenStats: () -> Unit) {
     val daily = summary.daily
-    if (daily.pauses == 0 && daily.opens == 0 && daily.screenMs == 0L) {
-        OpalCard {
-            Text("今天还没有使用记录", color = OpalColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(8.dp))
-            Text("打开已选应用后，这里会显示暂停次数和你的选择。", color = OpalColors.Muted, fontSize = 13.sp)
-        }
-        return
-    }
-    val duration = formatDuration(daily.savedMs)
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        OpalRing(progress = (daily.savedMs / 7_200_000f).coerceIn(0f, 1f), size = 211.dp) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OpalMicro("今日预计节省", color = OpalColors.Muted)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    duration,
-                    color = OpalColors.Text,
-                    fontSize = if (duration.length <= 4) 36.sp else 23.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(Modifier.height(8.dp))
-                OpalMicro("满环为 2 小时", color = OpalColors.Quiet)
+    OpalCard(onClick = onOpenStats, contentPadding = 14.dp) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(
+                "主动放弃" to "${daily.declined} 次",
+                "预计节省" to formatDuration(daily.savedMs),
+                "使用时长" to formatDuration(daily.screenMs)
+            ).forEach { (label, value) ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, color = OpalColors.Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text(value, fontSize = 18.sp, fontWeight = FontWeight.Black, color = OpalColors.Text)
+                }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        OpalDivider()
         Spacer(Modifier.height(10.dp))
-        Text("根据主动放弃打开的次数估算", color = OpalColors.Muted, fontSize = 12.sp)
-    }
-    Spacer(Modifier.height(8.dp))
-    OpalDivider()
-    OpalStatLine(
-        first = "今日暂停" to "${daily.pauses}次",
-        second = "主动放弃" to "${daily.declined}次",
-        third = "受管应用使用时长" to formatDuration(daily.screenMs)
-    )
-    OpalDivider()
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth()) {
-        Text(
-            "近 7 天预计节省 ${formatDuration(summary.weekSavedMs)}",
-            modifier = Modifier.weight(1f),
-            color = OpalColors.Muted,
-            fontSize = 12.sp
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "近 30 天预计节省 ${formatDuration(summary.monthSavedMs)}",
-            modifier = Modifier.weight(1f),
-            color = OpalColors.Muted,
-            fontSize = 12.sp
-        )
+        Text("预计节省   7 天 ${formatDuration(summary.weekSavedMs)}  ·  30 天 ${formatDuration(summary.monthSavedMs)}",
+            modifier = Modifier.fillMaxWidth(), color = OpalColors.Muted, textAlign = TextAlign.Center,
+            fontSize = 13.sp, lineHeight = 19.sp)
     }
 }
 

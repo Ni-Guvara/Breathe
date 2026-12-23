@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.opal.core.design.OpalCard
@@ -49,9 +50,9 @@ internal fun UsageTrend(daily: List<DayPoint>) {
     val point = points[index]
     val caption = "${dateRange(point.first, point.last)} · ${formatDuration(point.durationMs)}"
     OpalCard {
-        Text("使用时长趋势", style = MaterialTheme.typography.titleMedium, color = OpalColors.Text)
+        Text(if (monthly) "每月使用时长" else "每日使用时长", style = MaterialTheme.typography.titleMedium, color = OpalColors.Text)
         Spacer(Modifier.height(6.dp))
-        Text(caption, color = OpalColors.Ice, fontSize = 13.sp)
+        Text(caption, color = OpalColors.Ice, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Spacer(Modifier.height(16.dp))
         Canvas(
             Modifier.fillMaxWidth().height(108.dp)
@@ -73,20 +74,31 @@ internal fun UsageTrend(daily: List<DayPoint>) {
                 }
         ) {
             val slot = size.width / points.size
-            val width = (slot * .68f).coerceAtMost(26.dp.toPx())
-            drawLine(OpalColors.Track, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            val width = (slot * .67f).coerceAtMost(28.dp.toPx())
+            val baseline = size.height - 3.dp.toPx()
+            val ceiling = baseline - 10.dp.toPx()
+            listOf(0f, .5f, 1f).forEach { fraction ->
+                val y = baseline - ceiling * fraction
+                drawLine(OpalColors.Stroke, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            }
             points.forEachIndexed { i, item ->
                 val x = slot * (i + .5f)
                 if (item.durationMs == 0L) {
-                    if (i == index) drawCircle(OpalColors.Accent, 2.dp.toPx(), Offset(x, size.height))
-                } else {
-                    val height = (size.height * item.durationMs / max).coerceAtLeast(2.dp.toPx())
-                    drawRoundRect(
-                        color = if (i == index) OpalColors.Accent else OpalColors.BarBottom,
-                        topLeft = Offset(x - width / 2, size.height - height),
-                        size = Size(width, height),
-                        cornerRadius = CornerRadius(width / 3f, width / 3f)
+                    drawCircle(
+                        if (i == index) OpalColors.Text else OpalColors.Track,
+                        if (i == index) 3.dp.toPx() else 1.5.dp.toPx(), Offset(x, baseline)
                     )
+                } else {
+                    val height = (ceiling * item.durationMs / max).coerceAtLeast(2.dp.toPx())
+                    drawRoundRect(
+                        color = if (i == index) OpalColors.Sun else OpalColors.Gold,
+                        topLeft = Offset(x - width / 2, baseline - height),
+                        size = Size(width, height),
+                        cornerRadius = CornerRadius(width / 2f, width / 2f)
+                    )
+                    if (i == index) {
+                        drawCircle(OpalColors.Text, 2.5.dp.toPx(), Offset(x, baseline - height - 5.dp.toPx()))
+                    }
                 }
             }
         }

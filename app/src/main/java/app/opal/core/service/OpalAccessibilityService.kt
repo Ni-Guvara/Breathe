@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.app.KeyguardManager
-import android.view.inputmethod.InputMethodManager
 import kotlinx.coroutines.cancel
 import android.os.SystemClock
 import android.util.Log
@@ -47,6 +46,7 @@ class OpalAccessibilityService : AccessibilityService() {
     private val foregroundPackage: String? get() = transitions.current
     private var pendingRePkg: String? = null
     private var pendingRe: Runnable? = null
+    private var launchers: Set<String> = emptySet()
     private var homePackages: Set<String> = emptySet()
     private var ignoredPackages: Set<String> = emptySet()
     private var launchRetry: Runnable? = null
@@ -76,7 +76,8 @@ class OpalAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppGraph.init(applicationContext)
-        homePackages = AppGraph.catalog.homePackages()
+        launchers = AppGraph.catalog.launcherPackages()
+        homePackages = AppGraph.catalog.homePackages(launchers)
         if (!screenReceiverRegistered) {
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }
             ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -90,10 +91,7 @@ class OpalAccessibilityService : AccessibilityService() {
             }
             instance = this@OpalAccessibilityService
             connection.value = true
-            val ime = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            ignoredPackages = (ime?.inputMethodList?.map { it.packageName }.orEmpty() +
-                listOf("com.android.systemui", "miui.systemui.plugin", "com.android.permissioncontroller",
-                    "com.google.android.permissioncontroller")).toSet()
+            ignoredPackages = AppGraph.catalog.ignoredPackages()
             // Recover the current focused app after a system rebind, even without a new switch.
             handler.post { topApplicationPackage()?.let { onSwitch(it, "service connected") } }
         }
@@ -155,6 +153,11 @@ class OpalAccessibilityService : AccessibilityService() {
             AppGraph.repository.appFor(previous)?.enabled == true
         ) {
             AppGraph.repository.clearLastOpen(previous)
+        }
+        // Returning home must always be a safe exit, even with a legacy launcher rule.
+        if (pkg in launchers) {
+            AppGraph.sessions.cancel()
+            return
         }
         val pause = visiblePause
         if (pause?.pkg == pkg && AppGraph.repository.appFor(pkg)?.enabled == true) {
@@ -288,6 +291,20 @@ class OpalAccessibilityService : AccessibilityService() {
     fun interventionFinished(requestId: String?) {
         if (visiblePause?.id == requestId) visiblePause = null
         if (pendingLaunchId == requestId) cancelLaunch()
+    }
+
+    internal fun canGuardRedirect(target: String): Boolean =
+        instance === this && target !in ignoredPackages && target !in launchers && canIntervene()
+
+    internal fun redirectStarted(requestId: String?, target: String) {
+        interventionFinished(requestId)
+        // A launcher can restore an existing task without a window-state event. If so, use
+        // the ordinary foreground path, including the target's own budget, timer and pause.
+        handler.postDelayed({
+            if (instance === this && foregroundPackage != target && currentForegroundPackage() == target) {
+                onSwitch(target, "confirmed redirect", focused = target)
+            }
+        }, 400L)
     }
 
     private fun launchIntervention(pkg: String, kind: BlockKind, durationMs: Int) {

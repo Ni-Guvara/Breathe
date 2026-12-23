@@ -4,19 +4,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 
-/**
- * Opal theme. Dark-only, fixed accents, dynamic colour disabled — every hue carries meaning
- * (accent = action, ice = state, coral = risk, amber = reward).
- */
-private val OpalColorScheme = darkColorScheme(
+private val OpalColorScheme = lightColorScheme(
     primary = OpalColors.Accent,
     onPrimary = OpalColors.PrimaryInk,
     secondary = OpalColors.Ice,
@@ -26,6 +23,9 @@ private val OpalColorScheme = darkColorScheme(
     background = OpalColors.Base,
     onBackground = OpalColors.Text,
     surface = OpalColors.Panel,
+    primaryContainer = OpalColors.RuleStart,
+    onPrimaryContainer = OpalColors.Text,
+    surfaceTint = OpalColors.Panel,
     onSurface = OpalColors.Text,
     surfaceVariant = OpalColors.PanelRaised,
     onSurfaceVariant = OpalColors.Muted,
@@ -36,10 +36,9 @@ private val OpalColorScheme = darkColorScheme(
 
 private fun opalTypography(): Typography {
     val sans = FontFamily.SansSerif
-    val mono = FontFamily.Monospace
     return Typography(
         displayLarge = TextStyle(
-            fontFamily = mono,
+            fontFamily = sans,
             fontWeight = FontWeight.Medium,
             fontSize = OpalType.Number,
             letterSpacing = OpalType.NumberTracking.em,
@@ -47,10 +46,10 @@ private fun opalTypography(): Typography {
         ),
         headlineMedium = TextStyle(
             fontFamily = sans,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Black,
             fontSize = OpalType.Title,
             letterSpacing = OpalType.TitleTracking.em,
-            lineHeight = 34.sp
+            lineHeight = 39.sp
         ),
         titleMedium = TextStyle(
             fontFamily = sans,
@@ -81,11 +80,11 @@ private fun opalTypography(): Typography {
 }
 
 private fun opalShapes(): Shapes = Shapes(
-    extraSmall = RoundedCornerShape(9),
-    small = RoundedCornerShape(14),
-    medium = RoundedCornerShape(18),
+    extraSmall = RoundedCornerShape(9.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(OpalDimens.CardRadius),
-    extraLarge = RoundedCornerShape(28)
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

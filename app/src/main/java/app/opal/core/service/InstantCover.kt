@@ -21,7 +21,7 @@ import android.widget.TextView
  * Shown the instant a decision is made, before the pause Activity exists.
  *
  * It is not a plain black rectangle: it draws the same top block as the pause screen (icon /
- * name / “打开前暂停”), so when the Activity finally draws there is nothing to “jump”. That
+ * name / “停一下”), so when the Activity finally draws there is nothing to “jump”. That
  * hides the 200–500ms an OEM needs to start an activity (MIUI is slow here).
  *
  * The whole window is dimmed with FLAG_DIM_BEHIND because MIUI caps overlay window alpha at 0.8.
@@ -72,7 +72,7 @@ object InstantCover {
     private fun buildView(context: Context, packageName: String?, label: String?): View {
         val density = context.resources.displayMetrics.density
         val root = FrameLayout(context).apply {
-            setBackgroundColor(0xE6111827.toInt())
+            setBackgroundColor(0xFFFFF5DF.toInt())
         }
 
         val column = LinearLayout(context).apply {
@@ -98,14 +98,14 @@ object InstantCover {
                 column.addView(spacer(context, 15))
             }
             column.addView(
-                text(context, label ?: packageName, 21f, 0xFFF0F4FF.toInt(), Typeface.NORMAL),
+                text(context, label ?: packageName, 21f, 0xFF201B17.toInt(), Typeface.NORMAL),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
             column.addView(spacer(context, 5))
-            column.addView(text(context, "打开前暂停", 12f, 0xFFAEBBD0.toInt(), Typeface.NORMAL))
+            column.addView(text(context, "停一下", 12f, 0xFF635143.toInt(), Typeface.NORMAL))
         }
 
         val params = FrameLayout.LayoutParams(

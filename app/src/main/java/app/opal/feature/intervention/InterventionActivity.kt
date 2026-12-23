@@ -1,5 +1,8 @@
 package app.opal.feature.intervention
 
+import app.opal.core.model.ManagedApp
+import app.opal.core.model.Prelude
+import app.opal.core.model.PreludeMode
 import app.opal.core.model.FrictionMode
 import android.content.Context
 import android.content.Intent
@@ -47,8 +50,8 @@ class InterventionActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         AppGraph.init(this)
         if (!applyIntent(intent)) {
@@ -61,14 +64,26 @@ class InterventionActivity : ComponentActivity() {
             OpalTheme {
                 val pkg = packageState.value
                 if (pkg.isNotBlank()) {
-                    key(requestState.value) { InterventionScreen(
-                        packageName = pkg,
-                        kind = kindState.value,
-                        durationMs = durationState.value,
-                        initialStage = stageState.value,
-                        onEnter = { seconds -> handleEnter(seconds) },
-                        onLeave = { goHome() }
-                    ) }
+                    val request = requestState.value
+                    key(request, pkg) {
+                        fun current() = !choiceMade && pkg == currentPackage && request == requestState.value
+                        PauseFlow(
+                            packageName = pkg,
+                            kind = kindState.value,
+                            durationMs = durationState.value,
+                            initialStage = stageState.value,
+                            onRedirect = { target ->
+                                if (current() && kindState.value == BlockKind.INTERVENTION &&
+                                    stageState.value == 0 && AppLauncher.redirect(this, pkg, target, request)) {
+                                    choiceMade = true
+                                    finish()
+                                    true
+                                } else false
+                            },
+                            onEnter = { seconds -> if (current()) handleEnter(seconds) },
+                            onLeave = { if (current()) goHome() }
+                        )
+                    }
                 }
             }
         }
@@ -129,6 +144,7 @@ class InterventionActivity : ComponentActivity() {
     private fun pauseId(): Long? = requestState.value?.let { java.util.UUID.fromString(it).leastSignificantBits }
 
     private fun confirmPause() {
+        if (choiceMade) return
         val request = requestState.value ?: return
         val id = pauseId() ?: return
         val repo = AppGraph.repository
@@ -201,17 +217,33 @@ class PreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
+        AppGraph.init(this)
+        val mode = FrictionMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) }
+        val sample = intent.getStringExtra(PACKAGE)?.let { pkg ->
+            ManagedApp(
+                packageName = pkg,
+                label = intent.getStringExtra(LABEL) ?: pkg,
+                friction = mode ?: FrictionMode.BREATHING,
+                prelude = Prelude(
+                    mode = PreludeMode.entries.firstOrNull { it.name == intent.getStringExtra(PRELUDE) }
+                        ?: PreludeMode.NONE,
+                    target = intent.getStringExtra(TARGET).orEmpty(),
+                    message = intent.getStringExtra(MESSAGE).orEmpty()
+                )
+            )
+        }
         setContent {
             OpalTheme {
-                InterventionScreen(
-                    packageName = "",
+                PauseFlow(
+                    packageName = sample?.packageName.orEmpty(),
+                    sample = sample,
                     kind = BlockKind.INTERVENTION,
                     durationMs = 10_000,
                     preview = true,
-                    previewMode = FrictionMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) },
+                    previewMode = mode,
                     fromSettings = intent.getBooleanExtra(FROM_SETTINGS, false),
                     onEnter = { finish() },
                     onLeave = { finish() }
@@ -224,10 +256,29 @@ class PreviewActivity : ComponentActivity() {
         private const val MODE = "preview_mode"
         private const val FROM_SETTINGS = "from_settings"
 
-        fun start(context: Context, mode: FrictionMode? = null, fromSettings: Boolean = false) {
-            context.startActivity(Intent(context, PreviewActivity::class.java)
-                .putExtra(MODE, mode?.name)
-                .putExtra(FROM_SETTINGS, fromSettings))
+        private const val PACKAGE = "preview_package"
+        private const val LABEL = "preview_label"
+        private const val PRELUDE = "preview_prelude"
+        private const val TARGET = "preview_target"
+        private const val MESSAGE = "preview_message"
+
+        fun start(
+            context: Context,
+            mode: FrictionMode? = null,
+            fromSettings: Boolean = false,
+            sample: ManagedApp? = null
+        ) {
+            context.startActivity(Intent(context, PreviewActivity::class.java).apply {
+                putExtra(MODE, (sample?.friction ?: mode)?.name)
+                putExtra(FROM_SETTINGS, fromSettings)
+                sample?.let {
+                    putExtra(PACKAGE, it.packageName)
+                    putExtra(LABEL, it.label)
+                    putExtra(PRELUDE, it.prelude.mode.name)
+                    putExtra(TARGET, it.prelude.target)
+                    putExtra(MESSAGE, it.prelude.message)
+                }
+            })
         }
     }
 }
