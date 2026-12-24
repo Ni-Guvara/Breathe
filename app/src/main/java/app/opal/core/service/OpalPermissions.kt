@@ -10,7 +10,6 @@ import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
-import androidx.core.app.NotificationManagerCompat
 
 /** Only public Android screens. Some OEMs omit a page or reject package: data. */
 internal enum class SettingsPage(val action: String, val forApp: Boolean = false) {
@@ -75,9 +74,6 @@ object OpalPermissions {
     fun isIgnoringBatteryOptimizations(context: Context): Boolean? = runCatching {
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
     }.getOrNull()
-
-    fun notificationsEnabled(context: Context): Boolean =
-        NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     internal fun open(context: Context, target: SettingsPage): SettingsPage? = target.open { page ->
         val intent = Intent(page.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

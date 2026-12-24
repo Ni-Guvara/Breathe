@@ -31,11 +31,12 @@ class AppCatalog(context: Context) {
 
     fun launcherApps(): List<InstalledApp> =
         launcherActivities()
+            .distinctBy { it.activityInfo.packageName }
             .map { InstalledApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
-            .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
 
-    fun canLaunch(pkg: String): Boolean = launcherIntent(pkg) != null
+    fun canLaunch(pkg: String): Boolean =
+        pkg.isNotBlank() && pkg != selfPackage && runCatching { launcherActivities(pkg).isNotEmpty() }.getOrDefault(false)
 
     /** Resolve the same launcher-visible entry as the picker. Never use a URL or app store. */
     internal fun launcherIntent(pkg: String): Intent? {
@@ -87,7 +88,4 @@ class AppCatalog(context: Context) {
     fun labelOf(pkg: String): String? = runCatching {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrNull()
-
-    fun isInstalled(pkg: String): Boolean =
-        runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
 }

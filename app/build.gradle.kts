@@ -11,14 +11,21 @@ android {
         applicationId = "app.opal.onesec"
         minSdk = 29
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.2.2-mvp"
+        versionCode = 7
+        versionName = "0.2.3-mvp"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Local upgrades keep the existing installation's certificate while staying non-debuggable.
+        create("local") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 

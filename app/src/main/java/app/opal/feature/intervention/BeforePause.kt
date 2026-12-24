@@ -138,7 +138,7 @@ internal fun PauseFlow(
                     Spacer(Modifier.height(aboveWave))
                     WaveHero(Modifier.fillMaxWidth().height(heroHeight), arrow = true)
                     Spacer(Modifier.height(belowWave))
-                    RouteRibbon(app, compact = compact)
+                    RouteRibbon(app, compact = compact, targetLabel = destination)
                 } else {
                     val message = rule.displayMessage
                     val standard = message == DEFAULT_PRELUDE_MESSAGE

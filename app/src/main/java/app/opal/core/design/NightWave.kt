@@ -120,9 +120,12 @@ internal val RouteIconBlockHeight = routeIcon + routeLabelGap + routeInset * 2
 
 /** A fixed arrow remains legible with motion disabled. The bright segment travels toward it. */
 @Composable
-fun RouteRibbon(source: ManagedApp, modifier: Modifier = Modifier, compact: Boolean = false) {
+fun RouteRibbon(
+    source: ManagedApp, modifier: Modifier = Modifier, compact: Boolean = false,
+    targetLabel: String? = null
+) {
     val targetPkg = source.prelude.target
-    val name = remember(targetPkg) { AppGraph.catalog.labelOf(targetPkg) } ?: "应用不可用"
+    val name = targetLabel ?: remember(targetPkg) { AppGraph.catalog.labelOf(targetPkg) } ?: "应用不可用"
     val phase = if (ValueAnimator.areAnimatorsEnabled()) {
         rememberInfiniteTransition(label = "Flow").animateFloat(
             initialValue = 0f, targetValue = 1f,

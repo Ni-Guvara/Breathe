@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -42,21 +41,16 @@ object MediaPause {
         }.onFailure { Log.d(TAG, "media key dispatch unavailable: ${it.message}") }
 
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val attributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(attributes)
-                    .setOnAudioFocusChangeListener { }
-                    .build()
-                am.requestAudioFocus(request)
-                focusRequest = request
-            } else {
-                @Suppress("DEPRECATION")
-                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            }
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener { }
+                .build()
+            am.requestAudioFocus(request)
+            focusRequest = request
             holding = true
             Log.d(TAG, "audio focus taken — media paused")
         }.onFailure { Log.e(TAG, "could not take audio focus", it) }
@@ -84,21 +78,11 @@ object MediaPause {
         handler.postDelayed(runnable, delayMs)
     }
 
-    fun releaseNow(context: Context) {
-        pendingRelease?.let { handler.removeCallbacks(it); pendingRelease = null }
-        release(context.applicationContext)
-    }
-
     private fun release(context: Context) {
         if (!holding) return
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                focusRequest?.let { am.abandonAudioFocusRequest(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                am.abandonAudioFocus(null)
-            }
+            focusRequest?.let { am.abandonAudioFocusRequest(it) }
             holding = false
             focusRequest = null
             Log.d(TAG, "audio focus released")

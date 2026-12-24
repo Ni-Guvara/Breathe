@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
      *       --es debug_cmd continue --es debug_pkg tv.danmaku.bili --ei debug_sec 60
      */
     private fun handleDebugIntent(intent: Intent?) {
-        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        if (!BuildConfig.DEBUG || (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
         val cmd = intent?.getStringExtra("debug_cmd") ?: return
         val pkg = intent.getStringExtra("debug_pkg") ?: "tv.danmaku.bili"
         when (cmd) {

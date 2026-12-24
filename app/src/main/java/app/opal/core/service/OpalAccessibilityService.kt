@@ -118,13 +118,15 @@ class OpalAccessibilityService : AccessibilityService() {
         ) return
 
         val pkg = event.packageName?.toString()
-        if (pkg.isNullOrBlank() || pkg in ignoredPackages || !canIntervene()) return
+        if (pkg.isNullOrBlank() || pkg in ignoredPackages) return
         val handoff = lastHandoff
         if (handoff?.first == pkg && event.eventTime < handoff.second) return
         val watch = redirect
         if (watch == null && pkg == foregroundPackage) return
         val pause = visiblePause
         if (pause?.pkg == pkg && event.eventTime <= pause.confirmedAt) return
+        // Drop duplicate events before crossing into the power and keyguard services.
+        if (!canIntervene()) return
         val focused = topApplicationPackage()
         if (watch != null) {
             val confirmed = focused ?: activeTarget(watch)
@@ -277,7 +279,7 @@ class OpalAccessibilityService : AccessibilityService() {
             return
         }
 
-        val decision = AppGraph.engine.evaluate(pkg, repo.snapshot(now))
+        val decision = AppGraph.engine.evaluate(pkg, repo.snapshot(pkg, now))
         when (decision) {
             is Decision.Allow -> {
                 Log.d(TAG, "Allowing $pkg (${decision.reason})")

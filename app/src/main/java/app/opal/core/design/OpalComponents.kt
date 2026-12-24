@@ -229,18 +229,6 @@ fun OpalSectionHeader(
 }
 
 @Composable
-fun OpalMicro(text: String, modifier: Modifier = Modifier, color: Color = OpalColors.Quiet) {
-    Text(
-        modifier = modifier,
-        text = text,
-        color = color,
-        fontSize = OpalType.Micro,
-        letterSpacing = 0.07.sp,
-        lineHeight = 16.sp
-    )
-}
-
-@Composable
 fun OpalLiveLabel(
     text: String,
     modifier: Modifier = Modifier,
@@ -261,42 +249,6 @@ fun OpalLiveLabel(
         )
         Spacer(Modifier.width(7.dp))
         Text(text, color = color, fontSize = 13.sp)
-    }
-}
-
-@Composable
-fun OpalStatLine(
-    first: Pair<String, String>,
-    second: Pair<String, String>,
-    third: Pair<String, String>,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        StatCell(first.first, first.second, Modifier.weight(1f))
-        Box(Modifier.width(1.dp).height(30.dp).background(OpalColors.Stroke))
-        StatCell(second.first, second.second, Modifier.weight(1f))
-        Box(Modifier.width(1.dp).height(30.dp).background(OpalColors.Stroke))
-        StatCell(third.first, third.second, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun StatCell(label: String, value: String, modifier: Modifier) {
-    Column(modifier.padding(horizontal = 14.dp), horizontalAlignment = Alignment.Start) {
-        Text(label, color = OpalColors.Quiet, fontSize = OpalType.Micro, letterSpacing = 0.07.sp)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            value,
-            color = OpalColors.Text,
-            fontSize = OpalType.StatValue,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-        )
     }
 }
 
@@ -410,22 +362,4 @@ fun Modifier.clickableNoRipple(enabled: Boolean = true, onClick: () -> Unit): Mo
             enabled = enabled,
             onClick = onClick
         )
-}
-
-@Composable
-fun OpalPage(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                start = OpalDimens.PageH,
-                end = OpalDimens.PageH,
-                top = OpalDimens.PageTop,
-                bottom = OpalDimens.PageBottom
-            ),
-        content = content
-    )
 }

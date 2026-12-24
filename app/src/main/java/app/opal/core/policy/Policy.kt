@@ -42,6 +42,7 @@ object ScheduleEvaluator {
         now: Long,
         zone: ZoneId
     ): ScheduleWindow? {
+        if (schedules.isEmpty()) return null
         val local = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
         val minute = local.hour * 60 + local.minute
         val todayBit = dayBit(local.dayOfWeek)

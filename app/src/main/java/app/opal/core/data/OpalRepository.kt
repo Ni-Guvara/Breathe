@@ -17,6 +17,7 @@ import app.opal.core.model.ScheduleWindow
 import app.opal.core.model.UserSettings
 import app.opal.core.model.canRedirect
 import app.opal.core.model.restoreApps
+import app.opal.core.policy.PolicySnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -30,10 +31,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
 private val Context.opalDataStore: DataStore<Preferences> by preferencesDataStore(name = "opal_state")
+private const val MAX_ATTEMPTS = 20_000
 
 /** Whole persisted app state. History is capped — see MAX_ATTEMPTS. */
 data class OpalState(
@@ -51,8 +54,47 @@ data class OpalState(
 ) {
     fun usedToday(pkg: String, date: LocalDate = LocalDate.now()): Int =
         dailyUsage["$pkg@$date"] ?: 0
+}
 
-    fun lastOpen(pkg: String): Long? = lastOpenAt[pkg]
+/** All inputs for a single decision come from the same immutable snapshot. */
+internal fun OpalState.policyFor(pkg: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): PolicySnapshot {
+    val app = apps.firstOrNull { it.packageName == pkg }
+    return PolicySnapshot(
+        apps = if (app == null) emptyMap() else mapOf(pkg to app),
+        schedules = schedules,
+        dailyUsed = if (app?.dailyLimit == null) emptyMap()
+            else mapOf(pkg to usedToday(pkg, Instant.ofEpochMilli(now).atZone(zone).toLocalDate())),
+        lastValidOpenAt = lastOpenAt,
+        now = now,
+        settings = settings,
+        zone = zone
+    )
+}
+
+internal fun OpalState.withAttempt(attempt: OpenAttempt): OpalState {
+    val first = (attempts.size - MAX_ATTEMPTS + 1).coerceAtLeast(0)
+    val updated = ArrayList<OpenAttempt>(attempts.size - first + 1)
+    updated.addAll(if (first == 0) attempts else attempts.subList(first, attempts.size))
+    updated.add(attempt)
+    return copy(attempts = java.util.Collections.unmodifiableList(updated))
+}
+
+internal fun OpalState.withConfirmedPause(attempt: OpenAttempt): OpalState {
+    // Repeated focus callbacks usually refer to the newest entry. Older IDs still
+    // need deduplication after another session was recorded or the app restarted.
+    if (attempts.lastOrNull()?.id == attempt.id) return this
+    for (i in 0 until attempts.lastIndex) if (attempts[i].id == attempt.id) return this
+    return withAttempt(attempt)
+}
+
+internal fun List<OpenAttempt>.withPauseOutcome(id: Long?, outcome: OpenOutcome): List<OpenAttempt> {
+    if (id == null || outcome == OpenOutcome.PAUSE_SHOWN) return this
+    fun pending(record: OpenAttempt) = record.id == id && record.outcome == OpenOutcome.PAUSE_SHOWN
+    if (indexOfLast { pending(it) } < 0) return this
+    val history = this
+    return buildList(size) {
+        for (record in history) add(if (pending(record)) record.copy(outcome = outcome) else record)
+    }
 }
 
 // Forget live timers, but keep past decisions and session history.
@@ -186,18 +228,7 @@ class OpalRepository(context: Context) {
 
     fun appFor(pkg: String): ManagedApp? = _state.value.apps.firstOrNull { it.packageName == pkg }
 
-    /** Snapshot for the pure policy engine. */
-    fun snapshot(now: Long): app.opal.core.policy.PolicySnapshot {
-        val s = _state.value
-        return app.opal.core.policy.PolicySnapshot(
-            apps = s.apps.associateBy { it.packageName },
-            schedules = s.schedules,
-            dailyUsed = s.apps.associate { it.packageName to s.usedToday(it.packageName) },
-            lastValidOpenAt = s.lastOpenAt,
-            now = now,
-            settings = s.settings
-        )
-    }
+    fun snapshot(pkg: String, now: Long): PolicySnapshot = _state.value.policyFor(pkg, now)
 
     suspend fun upsertApps(apps: List<ManagedApp>) {
         val changes = apps.toList()
@@ -223,22 +254,9 @@ class OpalRepository(context: Context) {
         update { it.withoutApp(pkg) }
     }
 
-    suspend fun updateApp(pkg: String, transform: (ManagedApp) -> ManagedApp) {
-        update { current ->
-            val before = current.apps.firstOrNull { it.packageName == pkg } ?: return@update current
-            val after = transform(before)
-            require(after.packageName == pkg)
-            current.withManagedApps(listOf(after))
-        }
-    }
-
     /** The service and the settings UI must see the same mode in one state change. */
     suspend fun applyFrictionToAll(mode: FrictionMode) {
         update { it.withFriction(mode) }
-    }
-
-    suspend fun setSchedules(schedules: List<ScheduleWindow>) {
-        update { it.copy(schedules = schedules) }
     }
 
     /** Called when the user actually spends one allowance ("继续打开"). */
@@ -269,7 +287,7 @@ class OpalRepository(context: Context) {
         val usageKey = "$pkg@${LocalDate.now()}"
         changeState { current ->
             current.copy(
-                attempts = updatePauseOutcome(current.attempts, pauseId, OpenOutcome.CONTINUED),
+                attempts = current.attempts.withPauseOutcome(pauseId, OpenOutcome.CONTINUED),
                 lastOpenAt = current.lastOpenAt + (pkg to now),
                 reInterventionAt = current.reInterventionAt + (pkg to deadline),
                 dailyUsage = current.dailyUsage + (usageKey to (current.dailyUsage.getOrDefault(usageKey, 0) + 1))
@@ -280,24 +298,19 @@ class OpalRepository(context: Context) {
     fun recordPauseNow(id: Long, pkg: String, kind: BlockKind) {
         val attempt = OpenAttempt(id = id, packageName = pkg, startedAt = System.currentTimeMillis(),
             outcome = OpenOutcome.PAUSE_SHOWN, blockKind = kind)
-        changeState { current ->
-            if (current.attempts.any { it.id == id }) current
-            else current.copy(attempts = (current.attempts + attempt).takeLast(MAX_ATTEMPTS))
-        }
+        changeState { it.withConfirmedPause(attempt) }
     }
 
     fun dismissPause(id: Long?) {
         if (id == null) return
-        changeState { it.copy(attempts = updatePauseOutcome(it.attempts, id, OpenOutcome.DISMISSED)) }
-    }
-
-    private fun updatePauseOutcome(attempts: List<OpenAttempt>, id: Long?, outcome: OpenOutcome): List<OpenAttempt> {
-        if (id == null) return attempts
-        return attempts.map { if (it.id == id && it.outcome == OpenOutcome.PAUSE_SHOWN) it.copy(outcome = outcome) else it }
+        changeState {
+            val history = it.attempts.withPauseOutcome(id, OpenOutcome.DISMISSED)
+            if (history === it.attempts) it else it.copy(attempts = history)
+        }
     }
 
     fun recordAttempt(attempt: OpenAttempt) {
-        changeState { it.copy(attempts = (it.attempts + attempt).takeLast(MAX_ATTEMPTS)) }
+        changeState { it.withAttempt(attempt) }
     }
 
     suspend fun updateSettings(transform: (UserSettings) -> UserSettings) {
@@ -532,9 +545,5 @@ class OpalRepository(context: Context) {
     private fun JSONObject?.toLongMap(): Map<String, Long> {
         if (this == null) return emptyMap()
         return keys().asSequence().associateWith { optLong(it) }
-    }
-
-    companion object {
-        private const val MAX_ATTEMPTS = 20_000
     }
 }

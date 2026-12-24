@@ -78,11 +78,6 @@ object AppLauncher {
         return openStore(context, packageName)
     }
 
-    fun isInstalled(context: Context, packageName: String): Boolean =
-        runCatching {
-            context.packageManager.getApplicationInfo(packageName, 0)
-        }.isSuccess
-
     private fun openStore(context: Context, packageName: String): Boolean {
         val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
