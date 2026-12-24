@@ -175,7 +175,7 @@ class InterventionActivity : ComponentActivity() {
     }
 
     private fun startRedirect(pkg: String, target: String, request: String?) {
-        if (!hasWindowFocus() || kindState.value != BlockKind.INTERVENTION || stageState.value != 0) return
+        if (!hasWindowFocus() || !kindState.value.allowsPrelude(stageState.value)) return
         // A fast tap can precede the first RESUMED focus callback on some devices.
         confirmPause()
         val service = OpalAccessibilityService.instance

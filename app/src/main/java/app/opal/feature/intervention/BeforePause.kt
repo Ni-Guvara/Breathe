@@ -24,9 +24,9 @@ import app.opal.AppGraph
 import app.opal.core.design.*
 import app.opal.core.model.*
 
-/** Only first opens may offer an alternative. A deadline or hard block always takes priority. */
+/** Every new pause reads the current rule. Resuming its duration step must not replay it. */
 internal fun preludeForPause(app: ManagedApp?, kind: BlockKind, stage: Int): Prelude {
-    if (kind != BlockKind.INTERVENTION || stage != 0 || app?.enabled != true) return Prelude()
+    if (!kind.allowsPrelude(stage) || app?.enabled != true) return Prelude()
     return app.prelude
 }
 
@@ -70,11 +70,13 @@ internal fun PauseFlow(
     val state by AppGraph.repository.state.collectAsState()
     val app = sample ?: state.apps.firstOrNull { it.packageName == packageName }
     val rule = preludeForPause(app, kind, initialStage)
-    var passed by rememberSaveable(packageName, kind, initialStage) { mutableStateOf(false) }
+    var passed by rememberSaveable(packageName, kind, initialStage, rule) { mutableStateOf(false) }
     var leaving by remember(packageName) { mutableStateOf(false) }
     val offer = rule.mode == PreludeMode.REDIRECT
     val destination = remember(rule.target, offer) {
-        if (offer && AppGraph.catalog.canLaunch(rule.target)) AppGraph.catalog.labelOf(rule.target) else null
+        // Package queries can briefly fail while the system is switching apps.
+        // The launch path must still resolve and validate the actual component on every tap.
+        if (offer) AppGraph.catalog.labelOf(rule.target) ?: "目标应用" else null
     }
     fun fallBack() {
         passed = true
@@ -89,7 +91,7 @@ internal fun PauseFlow(
         )
         return
     }
-    if (offer && (destination == null || !canRedirect(packageName, rule.target, state.apps))) {
+    if (offer && !canRedirect(packageName, rule.target, state.apps)) {
         LaunchedEffect(rule) { fallBack() }
         BackHandler { onLeave() }
         return

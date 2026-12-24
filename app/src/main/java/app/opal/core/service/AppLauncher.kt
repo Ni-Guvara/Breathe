@@ -9,7 +9,6 @@ import android.util.Log
 import android.widget.Toast
 import app.opal.AppGraph
 import app.opal.core.data.OpalState
-import app.opal.core.model.BlockKind
 import app.opal.core.model.OpenOutcome
 import app.opal.core.model.PreludeMode
 import app.opal.core.model.canRedirect
@@ -23,7 +22,7 @@ internal fun OpalState.authorizesRedirect(source: String, target: String, pauseI
     // A real accessibility request has an ID. An explicit debug intervention does not.
     if (pauseId == null) return BuildConfig.DEBUG
     val pause = attempts.lastOrNull { it.id == pauseId } ?: return false
-    return pause.packageName == source && pause.blockKind == BlockKind.INTERVENTION &&
+    return pause.packageName == source && pause.blockKind?.isSoftPause == true &&
         pause.outcome == OpenOutcome.PAUSE_SHOWN
 }
 

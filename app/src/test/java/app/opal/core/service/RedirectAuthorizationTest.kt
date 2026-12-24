@@ -35,8 +35,23 @@ class RedirectAuthorizationTest {
         assertFalse(state.copy(apps = listOf(source, cycle)).authorizesRedirect("a", "b", 42L))
     }
 
-    @Test fun repeatedInterventionsAndBlocksCannotRedirect() {
-        for (kind in BlockKind.entries.filterNot { it == BlockKind.INTERVENTION }) {
+    @Test fun anExpiredWindowCanRedirectOnlyWithAnUndecidedMatchingRequest() {
+        val expired = pause.copy(blockKind = BlockKind.RE_INTERVENTION_SHIELD)
+        val repeated = state.copy(attempts = listOf(expired))
+        assertTrue(repeated.authorizesRedirect("a", "b", 42L))
+        assertFalse(repeated.authorizesRedirect("a", "c", 42L))
+        assertFalse(repeated.authorizesRedirect("a", "b", 43L))
+        for (outcome in OpenOutcome.entries.filterNot { it == OpenOutcome.PAUSE_SHOWN }) {
+            val decided = state.copy(attempts = listOf(expired.copy(outcome = outcome)))
+            assertFalse(decided.authorizesRedirect("a", "b", 42L))
+        }
+    }
+
+    @Test fun hardBlocksAndNonPauseEventsCannotRedirect() {
+        assertFalse(state.copy(attempts = listOf(pause.copy(blockKind = null))).authorizesRedirect("a", "b", 42L))
+        for (kind in BlockKind.entries.filterNot {
+            it == BlockKind.INTERVENTION || it == BlockKind.RE_INTERVENTION_SHIELD
+        }) {
             val blocked = state.copy(attempts = listOf(pause.copy(blockKind = kind)))
             assertFalse(blocked.authorizesRedirect("a", "b", 42L))
         }

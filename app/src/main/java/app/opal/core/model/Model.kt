@@ -5,7 +5,7 @@ enum class BlockKind {
     /** Normal open of a managed app: show the pause screen. */
     INTERVENTION,
 
-    /** Opened again inside the cooldown window: harder, no "enter anyway". */
+    /** A selected usage window expired, in the foreground or before the next open. */
     RE_INTERVENTION_SHIELD,
 
     /** User asked for an immediate block (global switch). */
@@ -24,7 +24,13 @@ enum class BlockKind {
     APP_CONTENT,
 
     /** Partner / externally supplied schedule (one sec's NHS variant). */
-    PARTNER_SCHEDULE
+    PARTNER_SCHEDULE;
+
+    /** The same saved choice precedes both kinds of pause, never a hard block. */
+    val isSoftPause: Boolean
+        get() = this == INTERVENTION || this == RE_INTERVENTION_SHIELD
+
+    fun allowsPrelude(stage: Int): Boolean = stage == 0 && isSoftPause
 }
 
 /** Pure reasons for an allow decision, so analytics can explain "why nothing happened". */
