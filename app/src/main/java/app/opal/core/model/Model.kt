@@ -39,7 +39,8 @@ enum class DecisionReason {
     NOT_CURRENTLY_BLOCKED,
     NO_PREVIOUS_APP,
     NOT_RESTRICTED,
-    SCHEDULE_SUPPRESSED
+    SCHEDULE_SUPPRESSED,
+    QUIET_PERIOD
 }
 
 /** How much friction a managed app gets. Progressive by design (deck slide 8). */

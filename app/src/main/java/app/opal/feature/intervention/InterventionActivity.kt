@@ -13,7 +13,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import app.opal.feature.quiet.rememberQuietActive
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import app.opal.AppGraph
@@ -39,6 +43,7 @@ class InterventionActivity : ComponentActivity() {
 
     private var currentPackage: String = ""
     private var declined: Boolean = false
+    private var quietExit = false
     private var choiceMade = false
     private var redirectWatch: RedirectWatch? = null
     private val redirecting = mutableStateOf(false)
@@ -59,6 +64,7 @@ class InterventionActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         AppGraph.init(this)
+        if (finishIfQuiet(intent.getStringExtra(EXTRA_REQUEST_ID))) return
         if (!applyIntent(intent)) {
             finish()
             return
@@ -68,10 +74,15 @@ class InterventionActivity : ComponentActivity() {
         setContent {
             OpalTheme {
                 val pkg = packageState.value
-                if (pkg.isNotBlank()) {
+                val state by AppGraph.repository.state.collectAsState()
+                if (rememberQuietActive(state.quietPeriods)) {
+                    // A scheduled period can start while the pause or message is on screen.
+                    LaunchedEffect(requestState.value) { finishIfQuiet() }
+                } else if (pkg.isNotBlank()) {
                     val request = requestState.value
                     key(request, pkg) {
-                        fun current() = !choiceMade && pkg == currentPackage && request == requestState.value
+                        fun current() = !choiceMade && pkg == currentPackage &&
+                            request == requestState.value && !finishIfQuiet()
                         PauseFlow(
                             packageName = pkg,
                             kind = kindState.value,
@@ -94,10 +105,26 @@ class InterventionActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (finishIfQuiet(intent.getStringExtra(EXTRA_REQUEST_ID))) return
         // B-02: re-bind everything to the new app instead of reusing the previous render state.
         if (applyIntent(intent) && hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             confirmPause()
         }
+    }
+
+    // Do not debit an allowance, record a dismissal, start a new timer or send the user home.
+    private fun finishIfQuiet(incoming: String? = null): Boolean {
+        if (AppGraph.repository.quietUntil() == null) return false
+        if (!quietExit) {
+            quietExit = true
+            choiceMade = true
+            stopWatchingRedirect()
+            OpalAccessibilityService.instance?.interventionFinished(requestState.value)
+            InstantCover.hide()
+            finish()
+        }
+        if (incoming != null) OpalAccessibilityService.instance?.interventionFinished(incoming)
+        return true
     }
 
     private fun applyIntent(intent: Intent?): Boolean {
@@ -124,7 +151,7 @@ class InterventionActivity : ComponentActivity() {
         super.onStart()
         android.util.Log.d("OpalPause", "onStart at ${android.os.SystemClock.uptimeMillis()}")
         // freeze whatever the managed app is playing (video / music / podcast)
-        MediaPause.pause(this)
+        if (!finishIfQuiet()) MediaPause.pause(this)
     }
 
     override fun onStop() {
@@ -136,7 +163,7 @@ class InterventionActivity : ComponentActivity() {
             redirecting.value = false
             finish()
         }
-        MediaPause.resumeSoon(this, if (declined) 6_000L else 900L)
+        MediaPause.resumeSoon(this, if (quietExit) 0L else if (declined) 6_000L else 900L)
         super.onStop()
     }
 
@@ -159,7 +186,7 @@ class InterventionActivity : ComponentActivity() {
     private fun pauseId(): Long? = requestState.value?.let { java.util.UUID.fromString(it).leastSignificantBits }
 
     private fun confirmPause() {
-        if (choiceMade) return
+        if (choiceMade || finishIfQuiet()) return
         val request = requestState.value ?: return
         val id = pauseId() ?: return
         val repo = AppGraph.repository
@@ -178,6 +205,7 @@ class InterventionActivity : ComponentActivity() {
         if (!hasWindowFocus() || !kindState.value.allowsPrelude(stageState.value)) return
         // A fast tap can precede the first RESUMED focus callback on some devices.
         confirmPause()
+        if (choiceMade) return
         val service = OpalAccessibilityService.instance
         val issuedAt = SystemClock.uptimeMillis()
         redirectError.value = false

@@ -40,6 +40,7 @@ import app.opal.feature.friction.FrictionScreen
 import app.opal.feature.friction.RulesScreen
 import app.opal.feature.home.HomeScreen
 import app.opal.feature.permissions.PermissionsScreen
+import app.opal.feature.quiet.QuietHoursScreen
 import app.opal.feature.settings.SettingsScreen
 import app.opal.feature.stats.StatsScreen
 
@@ -50,6 +51,7 @@ object Routes {
     const val ME = "me"
     const val ADD_APPS = "add_apps"
     const val EDIT_APP = "edit/{pkg}"
+    const val QUIET = "quiet"
     const val PERMISSIONS = "permissions"
     const val FRICTION = "friction"
 }
@@ -85,6 +87,7 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
+                    onQuietHours = { navController.navigate(Routes.QUIET) { launchSingleTop = true } },
                     onAddApps = { navController.navigate(Routes.ADD_APPS) },
                     onOpenStats = { navController.navigate(Routes.STATS) },
                     onOpenPermissions = { navController.navigate(Routes.PERMISSIONS) },
@@ -105,10 +108,12 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
             }
             composable(Routes.ME) {
                 SettingsScreen(
+                    onQuietHours = { navController.navigate(Routes.QUIET) { launchSingleTop = true } },
                     onAddApps = { navController.navigate(Routes.ADD_APPS) },
                     onOpenPermissions = { navController.navigate(Routes.PERMISSIONS) }
                 )
             }
+            composable(Routes.QUIET) { QuietHoursScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.ADD_APPS) { AddAppsScreen(onDone = { navController.popBackStack() }) }
             composable(Routes.EDIT_APP) { entry ->
                 AddAppsScreen(

@@ -8,7 +8,8 @@ class SessionTracker {
     private var active: Active? = null
 
     fun begin(pkg: String, elapsedRealtime: Long, startedAt: Long) {
-        active = Active(pkg, elapsedRealtime, startedAt)
+        // Re-evaluating a timer or overlapping quiet period must not restart the usage clock.
+        if (active?.pkg != pkg) active = Active(pkg, elapsedRealtime, startedAt)
     }
 
     fun end(elapsedRealtime: Long): Completed? {

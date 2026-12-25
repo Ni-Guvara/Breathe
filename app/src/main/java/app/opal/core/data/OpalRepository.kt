@@ -13,6 +13,9 @@ import app.opal.core.model.OpenAttempt
 import app.opal.core.model.OpenOutcome
 import app.opal.core.model.Prelude
 import app.opal.core.model.PreludeMode
+import app.opal.core.model.QuietPeriod
+import app.opal.core.model.QuietRepeat
+import app.opal.core.model.quietUntil
 import app.opal.core.model.ScheduleWindow
 import app.opal.core.model.UserSettings
 import app.opal.core.model.canRedirect
@@ -50,7 +53,8 @@ data class OpalState(
     val dailyUsage: Map<String, Int> = emptyMap(),
     val lastOpenAt: Map<String, Long> = emptyMap(),
     /** pkg -> epoch ms when the next “再干预” pause is due. Survives app switches. */
-    val reInterventionAt: Map<String, Long> = emptyMap()
+    val reInterventionAt: Map<String, Long> = emptyMap(),
+    val quietPeriods: List<QuietPeriod> = emptyList()
 ) {
     fun usedToday(pkg: String, date: LocalDate = LocalDate.now()): Int =
         dailyUsage["$pkg@$date"] ?: 0
@@ -62,6 +66,7 @@ internal fun OpalState.policyFor(pkg: String, now: Long, zone: ZoneId = ZoneId.s
     return PolicySnapshot(
         apps = if (app == null) emptyMap() else mapOf(pkg to app),
         schedules = schedules,
+        quietPeriods = quietPeriods,
         dailyUsed = if (app?.dailyLimit == null) emptyMap()
             else mapOf(pkg to usedToday(pkg, Instant.ofEpochMilli(now).atZone(zone).toLocalDate())),
         lastValidOpenAt = lastOpenAt,
@@ -200,13 +205,19 @@ class OpalRepository(context: Context) {
             _state.value = new
             receipts += receipt
             writes.trySend(Unit)
-            old.apps to new.apps
+            old to new
         }
         try {
             receipt.await()
         } catch (error: java.io.IOException) {
             // Preserve later edits and unrelated usage events if this write was unsuccessful.
-            changeState { if (it.apps == after) it.copy(apps = before) else it }
+            changeState { current ->
+                current.copy(
+                    apps = if (current.apps === after.apps) before.apps else current.apps,
+                    quietPeriods = if (current.quietPeriods === after.quietPeriods)
+                        before.quietPeriods else current.quietPeriods
+                )
+            }
             throw error
         }
     }
@@ -229,6 +240,27 @@ class OpalRepository(context: Context) {
     fun appFor(pkg: String): ManagedApp? = _state.value.apps.firstOrNull { it.packageName == pkg }
 
     fun snapshot(pkg: String, now: Long): PolicySnapshot = _state.value.policyFor(pkg, now)
+
+    fun quietUntil(now: Long = System.currentTimeMillis()): Long? {
+        val periods = _state.value.quietPeriods
+        return if (periods.isEmpty()) null else periods.quietUntil(now)
+    }
+
+    suspend fun setQuietPeriod(period: QuietPeriod) {
+        saveRules { current ->
+            val others = current.quietPeriods
+            val periods = if (others.any { it.id == period.id }) {
+                others.map { if (it.id == period.id) period else it }
+            } else others + period
+            current.copy(quietPeriods = periods)
+        }
+    }
+
+    suspend fun removeQuietPeriod(id: String) {
+        saveRules { current ->
+            current.copy(quietPeriods = current.quietPeriods.filterNot { it.id == id })
+        }
+    }
 
     suspend fun upsertApps(apps: List<ManagedApp>) {
         val changes = apps.toList()
@@ -399,6 +431,18 @@ class OpalRepository(context: Context) {
     private fun encode(s: OpalState): String = JSONObject().apply {
         put("apps", JSONArray().apply { s.apps.forEach { put(appToJson(it)) } })
         put("schedules", JSONArray().apply { s.schedules.forEach { put(scheduleToJson(it)) } })
+        put("quietPeriods", JSONArray().apply {
+            s.quietPeriods.forEach { period ->
+                put(JSONObject().apply {
+                    put("id", period.id)
+                    put("start", period.startMinute)
+                    put("end", period.endMinute)
+                    put("repeat", period.repeat.name)
+                    put("date", period.onceDate?.toString())
+                    put("enabled", period.enabled)
+                })
+            }
+        })
         put("attempts", JSONArray().apply { s.attempts.forEach { put(attemptToJson(it)) } })
         put("settings", settingsToJson(s.settings))
 
@@ -413,6 +457,7 @@ class OpalRepository(context: Context) {
         return OpalState(
             apps = restoreApps(o.optJSONArray("apps").mapObjects(::appFromJson)),
             schedules = o.optJSONArray("schedules").mapObjects(::scheduleFromJson),
+            quietPeriods = restoreQuietPeriods(o.optJSONArray("quietPeriods")),
             attempts = o.optJSONArray("attempts").mapObjects(::attemptFromJson),
             settings = o.optJSONObject("settings")?.let(::settingsFromJson) ?: UserSettings(),
     
@@ -421,6 +466,24 @@ class OpalRepository(context: Context) {
             lastOpenAt = o.optJSONObject("lastOpen").toLongMap(),
             reInterventionAt = o.optJSONObject("reAt").toLongMap()
         )
+    }
+
+    // An incomplete or unknown rule must never disable protection or block restoring other data.
+    private fun restoreQuietPeriods(array: JSONArray?): List<QuietPeriod> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            runCatching {
+                QuietPeriod(
+                    id = item.getString("id"),
+                    startMinute = item.getInt("start"),
+                    endMinute = item.getInt("end"),
+                    repeat = QuietRepeat.valueOf(item.getString("repeat")),
+                    onceDate = item.optString("date").takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) },
+                    enabled = item.getBoolean("enabled")
+                )
+            }.getOrNull()
+        }.distinctBy { it.id }
     }
 
     private fun appToJson(a: ManagedApp) = JSONObject().apply {

@@ -17,6 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Bedtime
+import app.opal.feature.quiet.rememberQuietClock
+import app.opal.core.model.quietUntil
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -52,12 +55,17 @@ import app.opal.feature.intervention.PreviewActivity
 @Composable
 fun SettingsScreen(
     onAddApps: () -> Unit,
+    onQuietHours: () -> Unit,
     onOpenPermissions: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by AppGraph.repository.state.collectAsState()
     val selectedCount = state.apps.count { it.enabled }
     val status = rememberProtectionStatus(selectedCount)
+    val periods = state.quietPeriods
+    val now = if (periods.isEmpty()) 0L else rememberQuietClock()
+    val enabled = periods.count { it.enabled && !it.expired(now) }
+    val quiet = status == ProtectionStatus.ACTIVE && periods.quietUntil(now) != null
 
     OpalBackground {
         Column(
@@ -79,7 +87,7 @@ fun SettingsScreen(
                                 ProtectionStatus.NEED_PERMISSION -> "保护未开启"
                                 ProtectionStatus.DISCONNECTED -> "服务未连接"
                                 ProtectionStatus.NO_APPS -> "还没选应用"
-                                ProtectionStatus.ACTIVE -> "正在保护"
+                                ProtectionStatus.ACTIVE -> if (quiet) "免打扰中" else "正在保护"
                             },
                             color = if (status == ProtectionStatus.ACTIVE) OpalColors.Lime else OpalColors.Text,
                             fontWeight = FontWeight.Black, fontSize = 21.sp
@@ -119,6 +127,19 @@ fun SettingsScreen(
                     title = "应用管理",
                     subtitle = if (selectedCount == 0) "添加要暂停的应用" else "已选 $selectedCount 个应用",
                     onClick = onAddApps
+                )
+                OpalDivider(Modifier.padding(horizontal = 18.dp))
+                SettingsLink(
+                    icon = Icons.Rounded.Bedtime,
+                    tone = OpalColors.IconPurpleFg,
+                    title = "免打扰时段",
+                    subtitle = when {
+                        quiet -> "生效中 · 所有已选应用直接打开"
+                        enabled > 0 -> "已启用 $enabled 个时段"
+                        periods.isNotEmpty() -> "暂无生效时段"
+                        else -> "指定时间内直接打开应用"
+                    },
+                    onClick = onQuietHours
                 )
                 OpalDivider(Modifier.padding(horizontal = 18.dp))
                 SettingsLink(

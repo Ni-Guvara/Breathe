@@ -75,6 +75,15 @@ class OpalAccessibilityService : AccessibilityService() {
                     cancelReIntervention()
                 }
                 Intent.ACTION_USER_PRESENT -> currentForegroundPackage()?.let { onSwitch(it, "screen unlocked") }
+                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                    // Handler delays use uptime, while quiet periods use local wall time.
+                    pendingRePkg?.let { pkg ->
+                        if (pkg == foregroundPackage && currentForegroundPackage() == pkg) {
+                            cancelReIntervention()
+                            onForegroundChanged(pkg)
+                        }
+                    }
+                }
             }
         }
     }
@@ -85,7 +94,11 @@ class OpalAccessibilityService : AccessibilityService() {
         launchers = AppGraph.catalog.launcherPackages()
         homePackages = AppGraph.catalog.homePackages(launchers)
         if (!screenReceiverRegistered) {
-            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
             ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             screenReceiverRegistered = true
         }
@@ -243,7 +256,7 @@ class OpalAccessibilityService : AccessibilityService() {
             currentForegroundPackage() != pkg) return
         val deadline = AppGraph.repository.reInterventionDeadline(pkg) ?: return
         if (System.currentTimeMillis() < deadline) return
-        if (pendingLaunchPackage == pkg) return
+        if (pendingLaunchPackage == pkg || respectQuietPeriod(pkg)) return
         Log.d(TAG, "Re-intervening $pkg")
         launchIntervention(pkg, BlockKind.RE_INTERVENTION_SHIELD, 10_000)
     }
@@ -252,6 +265,29 @@ class OpalAccessibilityService : AccessibilityService() {
         pendingRe?.let { handler.removeCallbacks(it) }
         pendingRe = null
         pendingRePkg = null
+    }
+
+    // Keep the original usage deadline intact. A quiet period suppresses both the alarm and
+    // the Handler retry, and needs no new alarm or wakeup while the screen is off.
+    private fun respectQuietPeriod(pkg: String, now: Long = System.currentTimeMillis()): Boolean {
+        val until = AppGraph.repository.quietUntil(now) ?: return false
+        if (pendingLaunchPackage == pkg) cancelLaunch()
+        if (visiblePause?.pkg == pkg) visiblePause = null
+        if (pkg != foregroundPackage) return true
+        AppGraph.sessions.begin(pkg, SystemClock.elapsedRealtime(), now)
+        cancelReIntervention()
+        pendingRePkg = pkg
+        val recheck = Runnable {
+            pendingRePkg = null
+            pendingRe = null
+            // Recheck overlaps, timers, enabled state and real focus before showing anything.
+            if (instance === this && foregroundPackage == pkg && currentForegroundPackage() == pkg) {
+                onForegroundChanged(pkg)
+            }
+        }
+        pendingRe = recheck
+        handler.postDelayed(recheck, (until - now).coerceAtLeast(1L))
+        return true
     }
 
     private fun onForegroundChanged(pkg: String) {
@@ -264,6 +300,8 @@ class OpalAccessibilityService : AccessibilityService() {
         }
 
         val now = System.currentTimeMillis()
+
+        if (respectQuietPeriod(pkg, now)) return
 
         // The user picked a usage window: never pause again before it ends.
         val deadline = repo.reInterventionDeadline(pkg)
@@ -395,7 +433,7 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     private fun startPause(pkg: String, requestId: String, intent: Intent) {
-        if (pendingLaunchId == requestId) return
+        if (pendingLaunchId == requestId || respectQuietPeriod(pkg)) return
         cancelLaunch()
         pendingLaunchId = requestId
         pendingLaunchPackage = pkg
@@ -409,7 +447,7 @@ class OpalAccessibilityService : AccessibilityService() {
         var tries = 0
         val retry = object : Runnable {
             override fun run() {
-                if (pendingLaunchId != requestId) return
+                if (pendingLaunchId != requestId || respectQuietPeriod(pkg)) return
                 // Never let a stale request steal focus from a different app or a locked screen.
                 if (!canIntervene() || currentForegroundPackage() != pkg || tries >= 2) {
                     Log.w(TAG, "Intervention unconfirmed for $pkg; cancelling request=$requestId")

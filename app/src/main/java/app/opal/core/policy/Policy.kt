@@ -5,6 +5,8 @@ import app.opal.core.model.Decision
 import app.opal.core.model.DecisionReason
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.OpenOutcome
+import app.opal.core.model.QuietPeriod
+import app.opal.core.model.quietUntil
 import app.opal.core.model.ScheduleWindow
 import app.opal.core.model.UserSettings
 import java.time.DayOfWeek
@@ -24,7 +26,8 @@ data class PolicySnapshot(
     val now: Long,
     val settings: UserSettings = UserSettings(),
     val schedulesSuppressed: Boolean = false,
-    val zone: ZoneId = ZoneId.systemDefault()
+    val zone: ZoneId = ZoneId.systemDefault(),
+    val quietPeriods: List<QuietPeriod> = emptyList()
 )
 
 object ScheduleEvaluator {
@@ -87,6 +90,10 @@ class PolicyEngine {
         val app = snapshot.apps[packageName]
             ?: return Decision.Allow(DecisionReason.NOT_RESTRICTED)
         if (!app.enabled) return Decision.Allow(DecisionReason.NOT_RESTRICTED)
+
+        if (snapshot.quietPeriods.quietUntil(snapshot.now, snapshot.zone) != null) {
+            return Decision.Allow(DecisionReason.QUIET_PERIOD)
+        }
 
         if (!snapshot.schedulesSuppressed) {
             val window = ScheduleEvaluator.activeWindow(

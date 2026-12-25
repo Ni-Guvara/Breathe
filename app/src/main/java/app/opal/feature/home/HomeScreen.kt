@@ -21,12 +21,14 @@ import app.opal.core.model.PreludeMode
 import app.opal.core.model.ProtectionStatus
 import app.opal.core.model.aggregateUsage
 import app.opal.feature.permissions.rememberProtectionStatus
+import app.opal.feature.quiet.rememberQuietActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(
     onAddApps: () -> Unit,
+    onQuietHours: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenFriction: () -> Unit
@@ -35,6 +37,7 @@ fun HomeScreen(
     val managed = state.apps.filter { it.enabled }
     val status = rememberProtectionStatus(managed.size)
     val active = status == ProtectionStatus.ACTIVE
+    val quiet = active && rememberQuietActive(state.quietPeriods)
     val (today, zone) = rememberUsageDate()
     val attempts = state.attempts
     val summary by produceState<HomeSummary?>(null, attempts, today, zone) {
@@ -74,6 +77,7 @@ fun HomeScreen(
                     Wordmark()
                     when {
                         empty -> OpalChip("概览")
+                        quiet -> OpalChip("免打扰中", Modifier.clickableNoRipple(onClick = onQuietHours))
                         active -> OpalLiveLabel("保护中")
                         else -> OpalChip(if (disconnected) "服务未连接" else "保护未开启")
                     }
@@ -97,6 +101,7 @@ fun HomeScreen(
                         empty -> "选个总忍不住点开的应用，试试暂停。"
                         disconnected -> "服务已断开，暂时无法暂停。"
                         !active -> "开启无障碍服务，保护已选的 ${managed.size} 个应用。"
+                        quiet -> "时段内直接打开应用，结束后恢复保护。"
                         else -> "打开已选应用时，我会提醒你。"
                     }, Modifier.fillMaxWidth(), color = OpalColors.Muted, fontSize = 15.sp, lineHeight = 22.sp)
                 }

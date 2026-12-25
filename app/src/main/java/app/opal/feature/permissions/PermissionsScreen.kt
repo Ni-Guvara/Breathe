@@ -62,6 +62,7 @@ import app.opal.core.design.WaveHero
 import app.opal.core.design.Wordmark
 import app.opal.core.design.opalEnter
 import app.opal.core.model.ProtectionStatus
+import app.opal.feature.quiet.rememberQuietActive
 import app.opal.core.model.protectionStatus
 import app.opal.core.service.AccessRoute
 import app.opal.core.service.AccessibilityNavigator
@@ -95,6 +96,7 @@ fun PermissionsScreen(
     }
     val appCount = state.apps.count { it.enabled }
     val status = protectionStatus(authorized, connected, appCount)
+    val quiet = status == ProtectionStatus.ACTIVE && rememberQuietActive(state.quietPeriods)
     val ready = status == ProtectionStatus.ACTIVE || status == ProtectionStatus.NO_APPS
     var pending by rememberSaveable { mutableStateOf(false) }
     var useList by rememberSaveable { mutableStateOf(false) }
@@ -185,6 +187,7 @@ fun PermissionsScreen(
             }
             Spacer(Modifier.height(22.dp))
             val title = when {
+                quiet -> "免打扰中"
                 status == ProtectionStatus.ACTIVE -> if (success) "保护已开启" else "正在保护"
                 status == ProtectionStatus.NO_APPS -> "服务已连接"
                 checking -> "正在连接…"
@@ -195,6 +198,7 @@ fun PermissionsScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 when {
+                    quiet -> "服务已连接，时段结束后恢复保护。"
                     status == ProtectionStatus.ACTIVE -> "已连接，正在保护 $appCount 个应用。"
                     status == ProtectionStatus.NO_APPS -> "选个应用，试试打开前停一下。"
                     checking -> "正在确认「$serviceName」是否生效。"
