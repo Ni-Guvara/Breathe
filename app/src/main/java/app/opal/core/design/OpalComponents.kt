@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -135,7 +136,8 @@ fun OpalSmallButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    accent: Boolean = false
+    accent: Boolean = false,
+    fontSize: TextUnit = 13.sp
 ) {
     Box(
         modifier = modifier
@@ -149,7 +151,7 @@ fun OpalSmallButton(
         Text(
             text = text,
             color = if (accent) OpalColors.PrimaryInk else OpalColors.Text,
-            fontSize = 13.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.Bold
         )
     }

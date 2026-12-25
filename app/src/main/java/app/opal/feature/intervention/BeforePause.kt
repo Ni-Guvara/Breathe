@@ -136,7 +136,7 @@ internal fun PauseFlow(
                 if (offer) {
                     NightTitle("切换频道？", fontSize = titleSize)
                     Spacer(Modifier.height(aboveWave))
-                    WaveHero(Modifier.fillMaxWidth().height(heroHeight), arrow = true)
+                    WaveHero(Modifier.fillMaxWidth().height(heroHeight))
                     Spacer(Modifier.height(belowWave))
                     RouteRibbon(app, compact = compact, targetLabel = destination)
                 } else {
@@ -188,21 +188,25 @@ internal fun PauseFlow(
         })
         if (offer) {
             Spacer(Modifier.height(7.dp))
-            OpalSmallButton(exitLabel, onClick = { exit() }, modifier = Modifier.fillMaxWidth())
-        }
-        val gate = when (app.friction) {
-            FrictionMode.BREATHING -> "先呼吸"
-            FrictionMode.WAIT_10S -> "先等待"
-            FrictionMode.WRITE_REASON -> "先写理由"
+            OpalSmallButton(exitLabel, onClick = { exit() }, modifier = Modifier.fillMaxWidth(),
+                fontSize = OpalType.Button)
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickableNoRipple(!redirecting) {
             if (!leaving && !passed && !redirecting) passed = true
         }.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text("继续打开 ${app.label}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(if (offer) "继续打开" else "继续打开 ${app.label}",
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false), color = OpalColors.Text,
                 fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(" · $gate", color = OpalColors.Muted, fontSize = 14.sp)
+            if (!offer) {
+                val gate = when (app.friction) {
+                    FrictionMode.BREATHING -> "先呼吸"
+                    FrictionMode.WAIT_10S -> "先等待"
+                    FrictionMode.WRITE_REASON -> "先写理由"
+                }
+                Text(" · $gate", color = OpalColors.Muted, fontSize = 14.sp)
+            }
         }
         Spacer(Modifier.height(12.dp))
     }

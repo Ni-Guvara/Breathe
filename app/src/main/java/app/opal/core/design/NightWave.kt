@@ -56,8 +56,7 @@ private val smallLine = Stroke(width = 10f)
 private fun DrawScope.drawWave(
     compact: Boolean,
     phase: Float = 0f,
-    breath: Float? = null,
-    arrow: Boolean = false
+    breath: Float? = null
 ) {
     val colors = if (compact) markCoils else coils
     val unit = minOf(size.width / 304f, size.height / 224f)
@@ -80,17 +79,6 @@ private fun DrawScope.drawWave(
             }
         }
     }
-    if (arrow) {
-        withTransform({
-            translate(center.x, center.y)
-            scale(unit, unit, Offset.Zero)
-        }) {
-            val tip = Offset(29f, 0f)
-            drawLine(OpalColors.Lime, Offset(-38f, 0f), tip, 9f)
-            drawLine(OpalColors.Lime, Offset(8f, -18f), tip, 9f, StrokeCap.Square)
-            drawLine(OpalColors.Lime, tip, Offset(8f, 18f), 9f, StrokeCap.Square)
-        }
-    }
 }
 
 @Composable
@@ -100,7 +88,7 @@ fun WaveMark(modifier: Modifier = Modifier.size(88.dp)) {
 
 /** Read idle movement only during drawing. Timed breathing uses the pause's own clock. */
 @Composable
-fun WaveHero(modifier: Modifier, breath: Float? = null, arrow: Boolean = false) {
+fun WaveHero(modifier: Modifier, breath: Float? = null) {
     val animate = ValueAnimator.areAnimatorsEnabled()
     val phase = if (animate && breath == null) {
         rememberInfiniteTransition(label = "Wave").animateFloat(
@@ -109,7 +97,7 @@ fun WaveHero(modifier: Modifier, breath: Float? = null, arrow: Boolean = false) 
     } else null
     Canvas(modifier) {
         drawWave(compact = false, phase = phase?.value ?: 0f,
-            breath = if (animate) breath?.coerceIn(0f, 1f) else null, arrow = arrow)
+            breath = if (animate) breath?.coerceIn(0f, 1f) else null)
     }
 }
 
