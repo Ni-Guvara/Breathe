@@ -117,14 +117,21 @@ fun OpalNavHost(navController: NavHostController = rememberNavController()) {
                 )
             }
             composable(Routes.PERMISSIONS) {
-                PermissionsScreen(
-                    onBack = { navController.popBackStack() },
-                    hasBack = navController.previousBackStackEntry != null,
-                    onFinished = {
+                fun finishSetup() {
+                    if (!navController.popBackStack(Routes.HOME, inclusive = false)) {
                         navController.navigate(Routes.HOME) {
                             popUpTo(Routes.PERMISSIONS) { inclusive = true }
                             launchSingleTop = true
                         }
+                    }
+                }
+                PermissionsScreen(
+                    onBack = { navController.popBackStack() },
+                    hasBack = navController.previousBackStackEntry != null,
+                    onFinished = ::finishSetup,
+                    onChooseApps = {
+                        finishSetup()
+                        navController.navigate(Routes.ADD_APPS) { launchSingleTop = true }
                     }
                 )
             }
