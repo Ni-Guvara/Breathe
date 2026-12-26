@@ -24,7 +24,8 @@ internal enum class WeChatPage {
 
 internal class ChannelsVisit {
     enum class Change { ENTER, LEAVE, SAME }
-    private var feedWindow: Int? = null
+    var feedWindow: Int? = null
+        private set
     private var lastSignal = Long.MIN_VALUE
 
     val active get() = feedWindow != null

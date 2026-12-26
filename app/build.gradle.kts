@@ -11,8 +11,8 @@ android {
         applicationId = "app.opal.onesec"
         minSdk = 29
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.2.6-mvp"
+        versionCode = 11
+        versionName = "0.2.7-mvp"
     }
 
     buildTypes {

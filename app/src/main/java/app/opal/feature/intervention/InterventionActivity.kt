@@ -32,8 +32,8 @@ import app.opal.core.service.ReInterventionScheduler
 /**
  * The pause screen. Single instance, excluded from recents, portrait.
  *
- * Leaving is done with a HOME intent — never finishAffinity/killProcess (see PRD §5.5):
- * the target app stays alive underneath, the user is simply taken to the launcher.
+ * Returning home keeps the target process alive. Only a verified Channels pause also
+ * closes the viewer, so reopening WeChat restores the ordinary page.
  *
  * The pause is `singleTask`, so a second pause for another app arrives through [onNewIntent].
  * Everything rendered reads from the observable state below — otherwise the ring/icon would keep
@@ -278,22 +278,36 @@ class InterventionActivity : ComponentActivity() {
         if (choiceMade) return
         choiceMade = true
         stopWatchingRedirect()
-        OpalAccessibilityService.instance?.interventionFinished(requestState.value)
+        val service = OpalAccessibilityService.instance
+        val request = requestState.value
+        val leaveViewer = intent.getBooleanExtra(EXTRA_CHANNELS, false) && hasWindowFocus() &&
+            service?.leaveChannelsForHome(request, window) {
+                // A new intent can reuse this Activity while the transition is being drawn.
+                if (requestState.value == request && !isFinishing && !isDestroyed) {
+                    finish()
+                    @Suppress("DEPRECATION")
+                    overridePendingTransition(0, 0)
+                }
+            } == true
+        service?.interventionFinished(request)
         declined = true
         AppGraph.repository.dismissPause(pauseId())
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         // B-01: the user does not want to enter, so make the app stop its playback as well
         MediaPause.stopPlayback(this)
-        val home = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!leaveViewer) {
+            runCatching { startActivity(homeIntent()) }
+            finish()
         }
-        runCatching { startActivity(home) }
-        finish()
     }
 
     companion object {
+        internal fun homeIntent() = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
         const val EXTRA_CHANNELS = "extra_channels"
         const val EXTRA_REQUEST_ID = "extra_request_id"
         const val EXTRA_REQUESTED_AT = "extra_requested_at"

@@ -45,6 +45,8 @@ class OpalAccessibilityService : AccessibilityService() {
     private var connectionJob: kotlinx.coroutines.Job? = null
     private val transitions = ForegroundTransitions()
     private val channels = ChannelsVisit()
+    private var channelsExit: ChannelsExit? = null
+    private var exitCover: ChannelsExitCover? = null
     private var pageTicket = 0L
     private val foregroundPackage: String? get() = transitions.current
     private var pendingRePkg: String? = null
@@ -73,6 +75,7 @@ class OpalAccessibilityService : AccessibilityService() {
                     lastHandoff = null
                     endPreviousSession(endedByHome = false)
                     resetChannels()
+                    removeExitCover()
                     transitions.reset()
                     cancelLaunch()
                     visiblePause = null
@@ -136,6 +139,15 @@ class OpalAccessibilityService : AccessibilityService() {
 
         val pkg = event.packageName?.toString()
         if (pkg.isNullOrBlank() || pkg in ignoredPackages) return
+        // Finishing the pause briefly exposes the same viewer. Only the exit operation should
+        // handle these events, otherwise the expired timer can immediately open another pause.
+        val exit = channelsExit
+        if (exit != null && pkg == WECHAT_PACKAGE) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                exit.page(event.className?.toString(), event.windowId, event.eventTime)
+            }
+            return
+        }
         val handoff = lastHandoff
         if (handoff?.first == pkg && event.eventTime < handoff.second) return
         val watch = redirect
@@ -226,6 +238,7 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     private fun resetChannels() {
+        channelsExit = null
         pageTicket++
         if (!channels.active) return
         channels.reset(SystemClock.uptimeMillis())
@@ -235,6 +248,7 @@ class OpalAccessibilityService : AccessibilityService() {
     /** Require the actual viewer window again for expiry, retry and quiet-period wakeups. */
     private fun inScope(pkg: String): Boolean {
         if (pkg != WECHAT_PACKAGE) return true
+        if (channelsExit != null) return false
         val app = AppGraph.repository.appFor(pkg) ?: return false
         if (!app.enabled || !app.protectsChannelsOnly) return app.enabled
         if (!channels.active) return false
@@ -246,6 +260,87 @@ class OpalAccessibilityService : AccessibilityService() {
         id != null && channels.active && channelsMode() &&
             (id == pendingLaunchId || id == visiblePause?.id)
 
+    /**
+     * Invoked only by a user's dismissal on a real Channels pause. The pause activity must finish
+     * before Android Back can reach WeChat. Do not simulate clicks or relaunch the WeChat task.
+     */
+    internal fun leaveChannelsForHome(
+        requestId: String?, window: android.view.Window, finishPause: () -> Unit
+    ): Boolean {
+        if (instance !== this || !canIntervene() || !hasChannelsRequest(requestId)) return false
+        val original = channels.feedWindow ?: return false
+        val exit = ChannelsExit(original, SystemClock.uptimeMillis())
+        resetChannels() // invalidates page retries, the old pause, and its persisted timer
+        removeExitCover()
+        channelsExit = exit
+        val cover = ChannelsExitCover(this)
+        exitCover = cover
+        val poll = object : Runnable {
+            override fun run() {
+                if (channelsExit !== exit) return
+                if (instance !== this@OpalAccessibilityService || !canIntervene() || !channelsMode()) {
+                    channelsExit = null
+                    removeExitCover()
+                    return
+                }
+                val focus = focusedApplication()
+                if (focus != null && focus.pkg != WECHAT_PACKAGE && focus.pkg != packageName) {
+                    channelsExit = null
+                    removeExitCover()
+                    return
+                }
+                val viewer = focus?.takeIf { it.pkg == WECHAT_PACKAGE }?.id
+                when (exit.next(SystemClock.uptimeMillis(), viewer)) {
+                    ChannelsExit.Action.WAIT -> Unit
+                    ChannelsExit.Action.BACK -> {
+                        // Only the original, stably focused viewer may receive this single Back.
+                        if (focusedApplication() == focus) {
+                            runCatching { performGlobalAction(GLOBAL_ACTION_BACK) }
+                        }
+                    }
+                    ChannelsExit.Action.HOME -> {
+                        channelsExit = null
+                        lastHandoff = WECHAT_PACKAGE to SystemClock.uptimeMillis()
+                        if (focusedApplication()?.pkg == WECHAT_PACKAGE) {
+                            val sent = runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }.getOrDefault(false)
+                            if (!sent) runCatching { startActivity(InterventionActivity.homeIntent()) }
+                            cover.revealDesktop { topApplicationPackage() in homePackages }
+                        } else removeExitCover()
+                        return
+                    }
+                    ChannelsExit.Action.CANCEL -> {
+                        channelsExit = null
+                        removeExitCover()
+                        return
+                    }
+                }
+                handler.postDelayed(this, 24L)
+            }
+        }
+        cover.show(window) {
+            // Keep the Activity until the copy is actually visible, not just queued for drawing.
+            val current = channelsExit === exit && window.decorView.hasWindowFocus()
+            finishPause()
+            if (current) handler.post(poll)
+            else if (channelsExit === exit) {
+                channelsExit = null
+                removeExitCover()
+            }
+        }
+        return true
+    }
+
+    private fun removeExitCover() {
+        val previous = exitCover
+        exitCover = null
+        previous?.remove()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        removeExitCover()
+    }
+
     /** A single foreground transition path; system/IME windows never end a usage session. */
     private fun onSwitch(
         pkg: String, source: String, focused: String? = null, content: Boolean = false,
@@ -255,7 +350,12 @@ class OpalAccessibilityService : AccessibilityService() {
         if (!transitions.accept(pkg, focused, content, ignoredPackages, canIntervene())) return
         val coveringChannels = pkg == packageName &&
             (pendingLaunchPackage == WECHAT_PACKAGE || visiblePause?.pkg == WECHAT_PACKAGE)
-        if (pkg != WECHAT_PACKAGE && !coveringChannels) resetChannels()
+        if (pkg != WECHAT_PACKAGE && !coveringChannels) {
+            // The user can press system Home before our own Back/Home completes.
+            val interrupted = channelsExit != null
+            resetChannels()
+            if (interrupted || pkg !in homePackages) removeExitCover()
+        }
         if (pkg != packageName && pkg != pendingLaunchPackage) cancelLaunch()
         if (pkg in launchers || (pkg != packageName && AppGraph.repository.appFor(pkg)?.enabled == true)) {
             resolveRedirect(false)
@@ -502,6 +602,7 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     private fun launchIntervention(pkg: String, kind: BlockKind, durationMs: Int) {
+        removeExitCover()
         if (pendingLaunchPackage == pkg) return
         val requestId = java.util.UUID.randomUUID().toString()
         val intent = Intent(this, InterventionActivity::class.java).apply {
@@ -574,6 +675,7 @@ class OpalAccessibilityService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         endPreviousSession(endedByHome = false)
         resetChannels()
+        removeExitCover()
         transitions.reset()
         visiblePause = null
         Log.w(TAG, "accessibility unbound")
@@ -587,6 +689,7 @@ class OpalAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         resolveRedirect(false)
         resetChannels()
+        removeExitCover()
         if (screenReceiverRegistered) unregisterReceiver(screenReceiver)
         endPreviousSession(endedByHome = false)
         instance = null
