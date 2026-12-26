@@ -64,6 +64,14 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Opal.Intervention" />
 
+        <!-- Only our own pause card may be used as the outgoing task in the Home animation. -->
+        <activity
+            android:name=".core.service.ChannelsHomeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Opal.Intervention" />
+
         <service
             android:name=".core.service.OpalAccessibilityService"
             android:exported="true"

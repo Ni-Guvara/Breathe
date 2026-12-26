@@ -17,11 +17,13 @@ internal class ChannelsExit(private val original: Int, private val started: Long
     private var stableSince = started
     private var backAt: Long? = null
     private var done = false
+    private var confirmedViewer = false
 
     fun page(name: String?, id: Int, at: Long) {
         if (done || at < lastPageAt || id < 0) return
         val page = WeChatPage.identify(WECHAT_PACKAGE, name) ?: return
         lastPageAt = at
+        confirmedViewer = page == WeChatPage.FEED && id == original
         returnedToLauncher = backAt != null && name == "com.tencent.mm.ui.LauncherUI"
         if (page == WeChatPage.OTHER) {
             // FinderHomeAnimUI is the short-lived exit animation, not the destination.
@@ -47,13 +49,14 @@ internal class ChannelsExit(private val original: Int, private val started: Long
         }
         if (window == null) return Action.WAIT
         val stable = now - stableSince
-        if (sinceBack == null && !otherSeen && window == original && stable >= 64L) {
+        val viewerSettle = if (confirmedViewer) 16L else 34L
+        if (sinceBack == null && !otherSeen && window == original && stable >= viewerSettle) {
             backAt = now
             return Action.BACK
         }
         // The known WeChat landing page after our Back needs only a second focus check.
         // Keep the longer guard for unrecognized return paths and external navigation.
-        val settleMs = if (returnedToLauncher) 24L else 110L
+        val settleMs = if (returnedToLauncher) 16L else 110L
         if (window == ordinaryWindow && stable >= settleMs) {
             done = true
             return Action.HOME

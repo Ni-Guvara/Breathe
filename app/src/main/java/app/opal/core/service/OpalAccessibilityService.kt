@@ -47,6 +47,7 @@ class OpalAccessibilityService : AccessibilityService() {
     private val channels = ChannelsVisit()
     private var channelsExit: ChannelsExit? = null
     private var exitCover: ChannelsExitCover? = null
+    private var awaitingCard: String? = null
     private var pageTicket = 0L
     private val foregroundPackage: String? get() = transitions.current
     private var pendingRePkg: String? = null
@@ -269,13 +270,19 @@ class OpalAccessibilityService : AccessibilityService() {
     ): Boolean {
         if (instance !== this || !canIntervene() || !hasChannelsRequest(requestId)) return false
         val original = channels.feedWindow ?: return false
-        val exit = ChannelsExit(original, SystemClock.uptimeMillis())
+        val started = SystemClock.uptimeMillis()
+        val exit = ChannelsExit(original, started)
         resetChannels() // invalidates page retries, the old pause, and its persisted timer
         removeExitCover()
         channelsExit = exit
         val cover = ChannelsExitCover(this)
         exitCover = cover
         val poll = object : Runnable {
+            // We already checked the viewer when the pause opened. Reuse its identity
+            // for sampling only; the actual Back still requires a fresh foreground check.
+            private var cached: Focus? = Focus(WECHAT_PACKAGE, original)
+            private var backMs = -1L
+
             override fun run() {
                 if (channelsExit !== exit) return
                 if (instance !== this@OpalAccessibilityService || !canIntervene() || !channelsMode()) {
@@ -283,7 +290,17 @@ class OpalAccessibilityService : AccessibilityService() {
                     removeExitCover()
                     return
                 }
-                val focus = focusedApplication()
+                // Window IDs are enough to track stability. Avoid asking the busy viewer
+                // for its root on every frame. Recheck the full identity before each action.
+                val apps = runCatching { windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION } }
+                    .getOrDefault(emptyList())
+                val active = apps.firstOrNull { it.isFocused }
+                val focus = active?.let { w ->
+                    cached?.takeIf { it.id == w.id } ?: runCatching {
+                        w.root?.packageName?.toString()?.let { Focus(it, w.id) }
+                    }.getOrNull()
+                }
+                cached = focus ?: Focus(WECHAT_PACKAGE, original)
                 if (focus != null && focus.pkg != WECHAT_PACKAGE && focus.pkg != packageName) {
                     channelsExit = null
                     removeExitCover()
@@ -295,16 +312,18 @@ class OpalAccessibilityService : AccessibilityService() {
                     ChannelsExit.Action.BACK -> {
                         // Only the original, stably focused viewer may receive this single Back.
                         if (focusedApplication() == focus) {
+                            backMs = SystemClock.uptimeMillis() - started
                             runCatching { performGlobalAction(GLOBAL_ACTION_BACK) }
                         }
                     }
                     ChannelsExit.Action.HOME -> {
                         channelsExit = null
                         lastHandoff = WECHAT_PACKAGE to SystemClock.uptimeMillis()
+                        // The exit animation can hand off to LauncherUI between checks.
+                        // Both are WeChat, but never send Home to another foreground app.
                         if (focusedApplication()?.pkg == WECHAT_PACKAGE) {
-                            val sent = runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }.getOrDefault(false)
-                            if (!sent) runCatching { startActivity(InterventionActivity.homeIntent()) }
-                            cover.revealDesktop { topApplicationPackage() in homePackages }
+                            Log.d("OpalTransition", "back=$backMs home=${SystemClock.uptimeMillis() - started}ms")
+                            returnHomeAfterViewer(cover)
                         } else removeExitCover()
                         return
                     }
@@ -314,7 +333,7 @@ class OpalAccessibilityService : AccessibilityService() {
                         return
                     }
                 }
-                handler.postDelayed(this, 24L)
+                handler.postDelayed(this, if (SystemClock.uptimeMillis() - started < 1_000L) 16L else 36L)
             }
         }
         cover.show(window) {
@@ -330,7 +349,51 @@ class OpalAccessibilityService : AccessibilityService() {
         return true
     }
 
+    private fun sendHome(): Boolean {
+        if (runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }.getOrDefault(false)) return true
+        return runCatching { startActivity(InterventionActivity.homeIntent()) }.isSuccess
+    }
+
+    private fun returnHomeAfterViewer(cover: ChannelsExitCover) {
+        if (!cover.isShowing) {
+            sendHome()
+            return
+        }
+        awaitingCard = cover.ticket
+        val handoff = Intent(this, ChannelsHomeActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            putExtra(ChannelsHomeActivity.EXTRA_TICKET, cover.ticket)
+        }
+        val requested = runCatching { startActivity(handoff) }.isSuccess
+        // Background activity launches may be silently rejected by an OEM.
+        handler.postDelayed({
+            if (exitCover !== cover || awaitingCard != cover.ticket) return@postDelayed
+            awaitingCard = null
+            if (instance === this && canIntervene() && topApplicationPackage() == WECHAT_PACKAGE) {
+                sendHome()
+                cover.revealDesktop { topApplicationPackage() in launchers }
+            } else removeExitCover()
+        }, if (requested) 450L else 0L)
+    }
+
+    internal fun homeCover(ticket: String?): ChannelsExitCover? {
+        if (ticket == null || ticket != awaitingCard || instance !== this || !canIntervene()) return null
+        return exitCover?.takeIf { it.ticket == ticket && it.isShowing }
+    }
+
+    internal fun showHomeFromCard(ticket: String?): Boolean {
+        val cover = homeCover(ticket) ?: return false
+        // The caller has committed its first frame and holds window focus. Android
+        // now animates this Breathe window, so no WeChat frame can become its card.
+        awaitingCard = null
+        cover.cardReady()
+        val sent = sendHome()
+        removeExitCover()
+        return sent
+    }
+
     private fun removeExitCover() {
+        awaitingCard = null
         val previous = exitCover
         exitCover = null
         previous?.remove()
@@ -350,7 +413,7 @@ class OpalAccessibilityService : AccessibilityService() {
         if (!transitions.accept(pkg, focused, content, ignoredPackages, canIntervene())) return
         val coveringChannels = pkg == packageName &&
             (pendingLaunchPackage == WECHAT_PACKAGE || visiblePause?.pkg == WECHAT_PACKAGE)
-        if (pkg != WECHAT_PACKAGE && !coveringChannels) {
+        if (pkg != WECHAT_PACKAGE && !coveringChannels && !(pkg == packageName && awaitingCard != null)) {
             // The user can press system Home before our own Back/Home completes.
             val interrupted = channelsExit != null
             resetChannels()
