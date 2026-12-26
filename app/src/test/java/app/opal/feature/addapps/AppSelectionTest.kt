@@ -5,6 +5,7 @@ import app.opal.core.model.FrictionMode
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.Prelude
 import app.opal.core.model.PreludeMode
+import app.opal.core.model.WECHAT_PACKAGE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -151,6 +152,42 @@ class AppSelectionTest {
         assertEquals(listOf("d", "a", "b"), batch.map { it.packageName })
         assertEquals(listOf(Prelude(), route, note), batch.map { it.prelude })
         assertTrue(batch.all { it.friction == FrictionMode.WAIT_10S })
+    }
+
+    @Test
+    fun searchForChannelsFindsWeChatAsASourceOnly() {
+        assertTrue(matchesProtection("  视频号 ", "WeChat", WECHAT_PACKAGE))
+        assertTrue(matchesProtection("微信视频号", "微信", WECHAT_PACKAGE))
+        assertFalse(matchesProtection("视频号", "微信读书", "com.tencent.weread"))
+        assertFalse(matchesApp("视频号", "微信", WECHAT_PACKAGE))
+    }
+
+    @Test
+    fun newWeChatDefaultsToChannelsWithoutChangingOtherSelectionsOrExistingRules() {
+        val other = "com.tencent.mm.example"
+        val apps = listOf(WECHAT_PACKAGE, other).associateWith { InstalledApp(it, "微信") }
+        val route = Prelude(PreludeMode.REDIRECT, target = other)
+        val new = pendingApps(apps.keys.toList(), apps, emptySet(),
+            mapOf(WECHAT_PACKAGE to route), FrictionMode.WAIT_10S)
+        assertEquals(listOf(true, false), new.map { it.channelsOnly })
+        assertEquals(route, new.first().prelude)
+        assertEquals("微信视频号", new.first().protectionLabel)
+        val existing = ManagedApp(WECHAT_PACKAGE, "微信")
+        assertFalse(existing.channelsOnly)
+        assertEquals(listOf(other), pendingApps(apps.keys.toList(), apps, setOf(WECHAT_PACKAGE),
+            emptyMap(), FrictionMode.BREATHING).map { it.packageName })
+    }
+
+    @Test
+    fun wholeWeChatChoiceIsIndependentOfTheMessage() {
+        val apps = mapOf(WECHAT_PACKAGE to InstalledApp(WECHAT_PACKAGE, "微信"))
+        val note = Prelude(PreludeMode.MESSAGE, message = "暂停一下")
+        val selected = pendingApps(listOf(WECHAT_PACKAGE), apps, emptySet(), mapOf(WECHAT_PACKAGE to note),
+            FrictionMode.WRITE_REASON, weChatChannelsOnly = false).single()
+        assertFalse(selected.channelsOnly)
+        assertEquals("微信", selected.protectionLabel)
+        assertEquals(note, selected.prelude)
+        assertEquals(FrictionMode.WRITE_REASON, selected.friction)
     }
 
     @Test

@@ -66,6 +66,8 @@ enum class OpenOutcome {
     CONTINUED
 }
 
+const val WECHAT_PACKAGE = "com.tencent.mm"
+
 data class ManagedApp(
     val packageName: String,
     val label: String,
@@ -76,8 +78,12 @@ data class ManagedApp(
     val interventionMs: Int? = null,
     val friction: FrictionMode = FrictionMode.BREATHING,
     val reason: String? = null,
-    val prelude: Prelude = Prelude()
-)
+    val prelude: Prelude = Prelude(),
+    val channelsOnly: Boolean = false
+) {
+    val protectsChannelsOnly: Boolean get() = channelsOnly && packageName == WECHAT_PACKAGE
+    val protectionLabel: String get() = if (protectsChannelsOnly) "微信视频号" else label
+}
 
 data class ScheduleWindow(
     val id: Long,

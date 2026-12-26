@@ -74,7 +74,9 @@ fun InterventionScreen(
 ) {
     val state by AppGraph.repository.state.collectAsState()
     val label = remember(packageName, preview) {
-        if (preview) sampleLabel ?: "时钟" else AppGraph.catalog.labelOf(packageName) ?: packageName
+        if (preview) sampleLabel ?: "时钟"
+        else AppGraph.repository.appFor(packageName)?.protectionLabel
+            ?: AppGraph.catalog.labelOf(packageName) ?: packageName
     }
     val friction = if (preview) previewMode ?: state.settings.defaultFriction
         else state.apps.firstOrNull { it.packageName == packageName }?.friction ?: state.settings.defaultFriction

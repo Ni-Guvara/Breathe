@@ -120,9 +120,9 @@ fun RouteRibbon(
             animationSpec = infiniteRepeatable(tween(2100, easing = LinearEasing)), label = "Route")
     } else null
     Row(modifier.fillMaxWidth().clearAndSetSemantics {
-        contentDescription = "从${source.label}换到$name"
+        contentDescription = "从${source.protectionLabel}换到$name"
     }.padding(vertical = routeInset)) {
-        RouteEnd(source.packageName, source.label, Modifier.weight(1f))
+        RouteEnd(source.packageName, source.protectionLabel, Modifier.weight(1f))
         Spacer(Modifier.weight(if (compact) 1f else 1.9f).height(routeIcon).drawWithCache {
             val w = (size.width - 6.dp.toPx()).coerceAtLeast(1f)
             val h = size.height

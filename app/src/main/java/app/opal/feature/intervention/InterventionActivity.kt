@@ -64,7 +64,7 @@ class InterventionActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         AppGraph.init(this)
-        if (finishIfQuiet(intent.getStringExtra(EXTRA_REQUEST_ID))) return
+        if (finishIfSuppressed(intent.getStringExtra(EXTRA_REQUEST_ID))) return
         if (!applyIntent(intent)) {
             finish()
             return
@@ -77,12 +77,12 @@ class InterventionActivity : ComponentActivity() {
                 val state by AppGraph.repository.state.collectAsState()
                 if (rememberQuietActive(state.quietPeriods)) {
                     // A scheduled period can start while the pause or message is on screen.
-                    LaunchedEffect(requestState.value) { finishIfQuiet() }
+                    LaunchedEffect(requestState.value) { finishIfSuppressed() }
                 } else if (pkg.isNotBlank()) {
                     val request = requestState.value
                     key(request, pkg) {
                         fun current() = !choiceMade && pkg == currentPackage &&
-                            request == requestState.value && !finishIfQuiet()
+                            request == requestState.value && !finishIfSuppressed()
                         PauseFlow(
                             packageName = pkg,
                             kind = kindState.value,
@@ -105,7 +105,7 @@ class InterventionActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (finishIfQuiet(intent.getStringExtra(EXTRA_REQUEST_ID))) return
+        if (finishIfSuppressed(intent.getStringExtra(EXTRA_REQUEST_ID))) return
         // B-02: re-bind everything to the new app instead of reusing the previous render state.
         if (applyIntent(intent) && hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             confirmPause()
@@ -113,8 +113,11 @@ class InterventionActivity : ComponentActivity() {
     }
 
     // Do not debit an allowance, record a dismissal, start a new timer or send the user home.
-    private fun finishIfQuiet(incoming: String? = null): Boolean {
-        if (AppGraph.repository.quietUntil() == null) return false
+    private fun finishIfSuppressed(incoming: String? = null): Boolean {
+        // A late or restored viewer request must never cover a normal WeChat page.
+        val staleViewer = intent.getBooleanExtra(EXTRA_CHANNELS, false) &&
+            OpalAccessibilityService.instance?.hasChannelsRequest(incoming ?: requestState.value) != true
+        if (!staleViewer && AppGraph.repository.quietUntil() == null) return false
         if (!quietExit) {
             quietExit = true
             choiceMade = true
@@ -151,7 +154,7 @@ class InterventionActivity : ComponentActivity() {
         super.onStart()
         android.util.Log.d("OpalPause", "onStart at ${android.os.SystemClock.uptimeMillis()}")
         // freeze whatever the managed app is playing (video / music / podcast)
-        if (!finishIfQuiet()) MediaPause.pause(this)
+        if (!finishIfSuppressed()) MediaPause.pause(this)
     }
 
     override fun onStop() {
@@ -186,7 +189,7 @@ class InterventionActivity : ComponentActivity() {
     private fun pauseId(): Long? = requestState.value?.let { java.util.UUID.fromString(it).leastSignificantBits }
 
     private fun confirmPause() {
-        if (choiceMade || finishIfQuiet()) return
+        if (choiceMade || finishIfSuppressed()) return
         val request = requestState.value ?: return
         val id = pauseId() ?: return
         val repo = AppGraph.repository
@@ -266,8 +269,8 @@ class InterventionActivity : ComponentActivity() {
         ReInterventionScheduler.schedule(this, pkg, deadline)
         OpalAccessibilityService.instance?.scheduleReIntervention(pkg, seconds)
 
-        // F-01: jump straight into the target app instead of relying on “it is still behind us”
-        AppLauncher.open(this, pkg)
+        // Channels lives inside WeChat. Relaunching WeChat here can replace the feed with chats.
+        if (AppGraph.repository.appFor(pkg)?.protectsChannelsOnly != true) AppLauncher.open(this, pkg)
         finish()
     }
 
@@ -291,6 +294,7 @@ class InterventionActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_CHANNELS = "extra_channels"
         const val EXTRA_REQUEST_ID = "extra_request_id"
         const val EXTRA_REQUESTED_AT = "extra_requested_at"
         const val EXTRA_PACKAGE = "extra_package"
@@ -361,7 +365,7 @@ class PreviewActivity : ComponentActivity() {
                 putExtra(FROM_SETTINGS, fromSettings)
                 sample?.let {
                     putExtra(PACKAGE, it.packageName)
-                    putExtra(LABEL, it.label)
+                    putExtra(LABEL, it.protectionLabel)
                     putExtra(PRELUDE, it.prelude.mode.name)
                     putExtra(TARGET, it.prelude.target)
                     putExtra(MESSAGE, it.prelude.message)

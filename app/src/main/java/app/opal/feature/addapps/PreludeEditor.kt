@@ -55,6 +55,7 @@ import app.opal.core.model.MAX_PRELUDE_MESSAGE_LENGTH
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.Prelude
 import app.opal.core.model.PreludeMode
+import app.opal.core.model.WECHAT_PACKAGE
 import app.opal.feature.intervention.PreviewActivity
 
 @Composable
@@ -67,11 +68,12 @@ internal fun PreludeEditor(
     retry: () -> Unit,
     saving: Boolean,
     onBack: () -> Unit,
-    onSave: (Prelude) -> Unit
+    onSave: (Prelude, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val pkg = source.packageName
+    var channelsOnly by rememberSaveable(pkg) { mutableStateOf(source.channelsOnly) }
     var mode by rememberSaveable(pkg) { mutableStateOf(source.prelude.mode) }
     var target by rememberSaveable(pkg) { mutableStateOf(source.prelude.target) }
     var message by rememberSaveable(pkg) { mutableStateOf(source.prelude.message) }
@@ -81,6 +83,7 @@ internal fun PreludeEditor(
     }
     val available = !loadFailed && candidates.any { it.packageName == target }
     val draft = Prelude(mode, target = target, message = message).normalized()
+    val sample = source.copy(prelude = draft, channelsOnly = channelsOnly)
     val canApply = !saving && (mode != PreludeMode.REDIRECT || available)
 
     fun leave() {
@@ -114,7 +117,7 @@ internal fun PreludeEditor(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            NightTitle("打开前", Modifier.weight(1f))
+                            NightTitle(if (pkg == WECHAT_PACKAGE) "保护设置" else "打开前", Modifier.weight(1f))
                             OpalSmallButton("返回", onClick = { leave() })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -122,6 +125,12 @@ internal fun PreludeEditor(
                             Spacer(Modifier.width(12.dp))
                             Text(source.label, color = OpalColors.Text, fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (pkg == WECHAT_PACKAGE) {
+                            WeChatScope(channelsOnly, !saving) {
+                                focus.clearFocus()
+                                channelsOnly = it
+                            }
                         }
                         PreludeChoices(mode) { next ->
                             focus.clearFocus()
@@ -144,7 +153,7 @@ internal fun PreludeEditor(
                             PreludeMode.MESSAGE -> NoteEditor(message) { message = it }
                             PreludeMode.REDIRECT -> OpalCard {
                                 when {
-                                    available -> RouteRibbon(source.copy(prelude = draft))
+                                    available -> RouteRibbon(sample)
                                     loadFailed -> OpalSmallButton("读取应用失败，点此重试", retry)
                                     installed == null -> Text("正在读取应用…", color = OpalColors.Muted)
                                     installed.any { it.packageName == target } ->
@@ -165,7 +174,7 @@ internal fun PreludeEditor(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton(enabled = canApply, onClick = {
                             focus.clearFocus()
-                            PreviewActivity.start(context, sample = source.copy(prelude = draft))
+                            PreviewActivity.start(context, sample = sample)
                         }) {
                             Text("预览", color = if (canApply) OpalColors.Ice else OpalColors.Quiet,
                                 fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -174,13 +183,42 @@ internal fun PreludeEditor(
                             text = if (pending) "完成" else "保存",
                             modifier = Modifier.weight(1f),
                             enabled = canApply,
-                            onClick = { focus.clearFocus(); onSave(draft) }
+                            onClick = { focus.clearFocus(); onSave(draft, channelsOnly) }
                         )
                     }
                     Spacer(Modifier.height(12.dp))
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun WeChatScope(
+    channelsOnly: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    select: (Boolean) -> Unit
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(15.dp))
+            .background(OpalColors.PanelRaised).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (channels in listOf(true, false)) {
+                val selected = channels == channelsOnly
+                Box(Modifier.weight(1f).heightIn(min = OpalDimens.TouchMin)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(if (selected) Modifier.background(OpalColors.Lime) else Modifier)
+                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { select(channels) }
+                    .padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(if (channels) "仅视频号" else "整个微信",
+                        color = if (selected) OpalColors.PrimaryInk else OpalColors.Text,
+                        fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center)
+                }
+            }
+        }
+        Text(if (channelsOnly) "进入视频号时暂停，聊天照常。" else "打开微信时暂停。",
+            color = OpalColors.Muted, fontSize = 13.sp, lineHeight = 19.sp)
     }
 }
 

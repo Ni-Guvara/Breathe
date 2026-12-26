@@ -18,6 +18,7 @@ import app.opal.core.model.QuietRepeat
 import app.opal.core.model.quietUntil
 import app.opal.core.model.ScheduleWindow
 import app.opal.core.model.UserSettings
+import app.opal.core.model.WECHAT_PACKAGE
 import app.opal.core.model.canRedirect
 import app.opal.core.model.restoreApps
 import app.opal.core.policy.PolicySnapshot
@@ -118,7 +119,9 @@ internal fun OpalState.withFriction(mode: FrictionMode): OpalState = copy(
 internal fun OpalState.withManagedApps(changes: List<ManagedApp>): OpalState {
     val merged = apps.associateBy { it.packageName }.toMutableMap()
     for (item in changes) {
-        merged[item.packageName] = item.copy(prelude = item.prelude.normalized())
+        merged[item.packageName] = item.copy(
+            prelude = item.prelude.normalized(), channelsOnly = item.protectsChannelsOnly
+        )
     }
     val updated = merged.values.toList()
     for (app in updated) {
@@ -126,12 +129,20 @@ internal fun OpalState.withManagedApps(changes: List<ManagedApp>): OpalState {
             require(canRedirect(app.packageName, app.prelude.target, updated)) { "目标无效或形成循环" }
         }
     }
-    return copy(apps = updated)
+    val wasScoped = apps.firstOrNull { it.packageName == WECHAT_PACKAGE }?.protectsChannelsOnly == true
+    val scoped = merged[WECHAT_PACKAGE]?.protectsChannelsOnly == true
+    return if (wasScoped == scoped) copy(apps = updated) else copy(
+        apps = updated,
+        lastOpenAt = lastOpenAt - WECHAT_PACKAGE,
+        reInterventionAt = reInterventionAt - WECHAT_PACKAGE
+    )
 }
 
-internal fun OpalState.withPrelude(pkg: String, prelude: Prelude): OpalState {
+internal fun OpalState.withPrelude(pkg: String, prelude: Prelude, channelsOnly: Boolean? = null): OpalState {
     val current = requireNotNull(apps.firstOrNull { it.packageName == pkg }) { "该应用已移除" }
-    return withManagedApps(listOf(current.copy(prelude = prelude)))
+    return withManagedApps(listOf(current.copy(
+        prelude = prelude, channelsOnly = channelsOnly ?: current.channelsOnly
+    )))
 }
 
 /**
@@ -214,6 +225,9 @@ class OpalRepository(context: Context) {
             changeState { current ->
                 current.copy(
                     apps = if (current.apps === after.apps) before.apps else current.apps,
+                    lastOpenAt = if (current.lastOpenAt === after.lastOpenAt) before.lastOpenAt else current.lastOpenAt,
+                    reInterventionAt = if (current.reInterventionAt === after.reInterventionAt)
+                        before.reInterventionAt else current.reInterventionAt,
                     quietPeriods = if (current.quietPeriods === after.quietPeriods)
                         before.quietPeriods else current.quietPeriods
                 )
@@ -268,9 +282,9 @@ class OpalRepository(context: Context) {
         saveRules { it.withManagedApps(changes) }
     }
 
-    suspend fun setPrelude(pkg: String, prelude: Prelude) {
+    suspend fun setPrelude(pkg: String, prelude: Prelude, channelsOnly: Boolean? = null) {
         validateDestinations(listOf(prelude))
-        saveRules { it.withPrelude(pkg, prelude) }
+        saveRules { it.withPrelude(pkg, prelude, channelsOnly) }
     }
 
     // PackageManager calls run outside the state lock. The click rechecks availability.
@@ -293,6 +307,16 @@ class OpalRepository(context: Context) {
 
     /** Called when the user actually spends one allowance ("继续打开"). */
     fun reInterventionDeadline(pkg: String): Long? = _state.value.reInterventionAt[pkg]
+
+    /** Only a single visit to Channels can use its timer. */
+    fun endChannelsVisit() {
+        changeState { state ->
+            if (state.apps.none { it.protectsChannelsOnly }) state else state.copy(
+                lastOpenAt = state.lastOpenAt - WECHAT_PACKAGE,
+                reInterventionAt = state.reInterventionAt - WECHAT_PACKAGE
+            )
+        }
+    }
 
     /**
      * Forgets the “just entered” marker. Called when the user goes back to the launcher, so the
@@ -489,6 +513,7 @@ class OpalRepository(context: Context) {
     private fun appToJson(a: ManagedApp) = JSONObject().apply {
         put("pkg", a.packageName)
         put("label", a.label)
+        if (a.protectsChannelsOnly) put("channelsOnly", true)
         put("enabled", a.enabled)
         put("limit", a.dailyLimit ?: -1)
         put("cooldown", a.cooldownSeconds)
@@ -511,6 +536,7 @@ class OpalRepository(context: Context) {
     private fun appFromJson(o: JSONObject) = ManagedApp(
         packageName = o.getString("pkg"),
         label = o.optString("label"),
+        channelsOnly = o.optString("pkg") == WECHAT_PACKAGE && o.optBoolean("channelsOnly", false),
         enabled = o.optBoolean("enabled", true),
         dailyLimit = o.optInt("limit", -1).takeIf { it >= 0 },
         cooldownSeconds = o.optInt("cooldown", 300),

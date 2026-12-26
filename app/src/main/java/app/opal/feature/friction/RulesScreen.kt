@@ -105,14 +105,14 @@ private fun ProtectedAppRule(app: ManagedApp, onEdit: () -> Unit, onPreview: () 
                             Spacer(Modifier.width(10.dp))
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(if (redirect) "换个应用" else app.label,
+                            Text(if (redirect) "换个应用" else app.protectionLabel,
                                 color = OpalColors.Text, fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (!redirect && !note) {
                                 Text(app.friction.title(), color = OpalColors.Muted, fontSize = 13.sp)
                             }
                         }
-                        if (!stackActions) RuleActions(app.label, onEdit, onPreview)
+                        if (!stackActions) RuleActions(app.protectionLabel, onEdit, onPreview)
                     }
                     if (note) {
                         Text("“${app.prelude.displayMessage.replace('\n', ' ')}”",
@@ -122,7 +122,7 @@ private fun ProtectedAppRule(app: ManagedApp, onEdit: () -> Unit, onPreview: () 
                     }
                     if (stackActions) {
                         Spacer(Modifier.height(6.dp))
-                        Row(Modifier.align(Alignment.End)) { RuleActions(app.label, onEdit, onPreview) }
+                        Row(Modifier.align(Alignment.End)) { RuleActions(app.protectionLabel, onEdit, onPreview) }
                     }
                 }
             }

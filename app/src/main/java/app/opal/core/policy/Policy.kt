@@ -27,7 +27,8 @@ data class PolicySnapshot(
     val settings: UserSettings = UserSettings(),
     val schedulesSuppressed: Boolean = false,
     val zone: ZoneId = ZoneId.systemDefault(),
-    val quietPeriods: List<QuietPeriod> = emptyList()
+    val quietPeriods: List<QuietPeriod> = emptyList(),
+    val inChannels: Boolean = false
 )
 
 object ScheduleEvaluator {
@@ -89,7 +90,9 @@ class PolicyEngine {
     fun evaluate(packageName: String, snapshot: PolicySnapshot): Decision {
         val app = snapshot.apps[packageName]
             ?: return Decision.Allow(DecisionReason.NOT_RESTRICTED)
-        if (!app.enabled) return Decision.Allow(DecisionReason.NOT_RESTRICTED)
+        if (!app.enabled || (app.protectsChannelsOnly && !snapshot.inChannels)) {
+            return Decision.Allow(DecisionReason.NOT_RESTRICTED)
+        }
 
         if (snapshot.quietPeriods.quietUntil(snapshot.now, snapshot.zone) != null) {
             return Decision.Allow(DecisionReason.QUIET_PERIOD)

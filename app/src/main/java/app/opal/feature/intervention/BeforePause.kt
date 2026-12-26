@@ -159,9 +159,9 @@ internal fun PauseFlow(
                     WaveHero(Modifier.fillMaxWidth().height(if (message.length > 24) 112.dp else heroHeight * .80f))
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(app.packageName, app.label, 30.dp)
+                        AppIcon(app.packageName, app.protectionLabel, 30.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(app.protectionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = OpalColors.Muted)
                     }
                 }
@@ -195,7 +195,7 @@ internal fun PauseFlow(
             if (!leaving && !passed && !redirecting) passed = true
         }.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text(if (offer) "继续打开" else "继续打开 ${app.label}",
+            Text(if (offer) "继续打开" else "继续打开 ${app.protectionLabel}",
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false), color = OpalColors.Text,
                 fontWeight = FontWeight.Bold, fontSize = 16.sp)

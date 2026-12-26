@@ -60,6 +60,7 @@ import app.opal.core.model.FrictionMode
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.Prelude
 import app.opal.core.model.PreludeMode
+import app.opal.core.model.WECHAT_PACKAGE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,6 +86,8 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
     var drafts by rememberSaveable(stateSaver = draftsSaver) {
         mutableStateOf(emptyMap<String, Prelude>())
     }
+    // Only newly selected WeChat defaults to Channels. Existing apps retain their saved scope.
+    var weChatChannelsOnly by rememberSaveable { mutableStateOf(true) }
     var editing by rememberSaveable(editPackage) { mutableStateOf(editPackage) }
     var removeTarget by remember { mutableStateOf<ManagedApp?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -108,19 +111,19 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
     val byPackage = remember(installed) { installed.orEmpty().associateBy { it.packageName } }
     val managed = remember(state.apps) { state.apps.map { it.packageName }.toSet() }
     // The review list and the saved payload must always use the same unfiltered snapshot.
-    val pending = remember(selected, byPackage, managed, drafts, state.settings.defaultFriction) {
-        pendingApps(selected, byPackage, managed, drafts, state.settings.defaultFriction)
+    val pending = remember(selected, byPackage, managed, drafts, state.settings.defaultFriction, weChatChannelsOnly) {
+        pendingApps(selected, byPackage, managed, drafts, state.settings.defaultFriction, weChatChannelsOnly)
     }
     val pendingByPackage = remember(pending) { pending.associateBy { it.packageName } }
     val graph = remember(state.apps, pending) { state.apps + pending }
     // A stable footer can outlive the first selection. Snapshot the current chips at click time.
     val latestPending by rememberUpdatedState(pending)
     val matches = remember(state.apps, query) {
-        state.apps.filter { matchesApp(query, it.label, it.packageName) }
+        state.apps.filter { matchesProtection(query, it.label, it.packageName) }
     }
     val groups = remember(installed, managed, query) {
         installed.orEmpty().filter {
-            it.packageName !in managed && matchesApp(query, it.label, it.packageName)
+            it.packageName !in managed && matchesProtection(query, it.label, it.packageName)
         }.groupBy(::categoryOf).toList().sortedBy { it.first == "其他" }
     }
 
@@ -185,7 +188,7 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
     if (pkg != null) {
         val app = graph.firstOrNull { it.packageName == pkg }
             ?: if (pkg in drafts) pendingApps(
-                listOf(pkg), byPackage, managed, drafts, state.settings.defaultFriction
+                listOf(pkg), byPackage, managed, drafts, state.settings.defaultFriction, weChatChannelsOnly
             ).singleOrNull() else null
         val isPending = pkg !in managed
         fun closeEditor() {
@@ -221,9 +224,10 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
                 retry = { retry++ },
                 saving = saving,
                 onBack = { closeEditor() },
-                onSave = { prelude ->
+                onSave = { prelude, channelsOnly ->
                     if (!saving) {
                         if (isPending) {
+                            if (pkg == WECHAT_PACKAGE) weChatChannelsOnly = channelsOnly
                             drafts = if (prelude.mode == PreludeMode.NONE) drafts - pkg
                                 else drafts + (pkg to prelude)
                             if (pkg !in selected) selected = selected + pkg
@@ -232,7 +236,8 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
                             saving = true
                             scope.launch {
                                 try {
-                                    AppGraph.repository.setPrelude(pkg, prelude)
+                                    AppGraph.repository.setPrelude(pkg, prelude,
+                                        channelsOnly.takeIf { pkg == WECHAT_PACKAGE })
                                     closeEditor()
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -317,8 +322,23 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
                             item { CategoryHeader(category) }
                             items(apps, key = { it.packageName }) { app ->
                                 OpalCard(contentPadding = 0.dp) {
-                                    AppRow(app, pendingByPackage[app.packageName],
-                                        onEdit = { edit(app.packageName) }, onToggle = { toggle(app.packageName) })
+                                    val draft = pendingByPackage[app.packageName]
+                                    AppRow(app, draft, onEdit = { edit(app.packageName) }, onToggle = {
+                                        if (!saving && app.packageName == WECHAT_PACKAGE && draft == null) {
+                                            focus.clearFocus()
+                                            // Keep the two choices visible when the footer appears.
+                                            listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                                it.key == WECHAT_PACKAGE
+                                            }?.let { row -> scope.launch { listState.scrollToItem(row.index) } }
+                                        }
+                                        toggle(app.packageName)
+                                    })
+                                    if (app.packageName == WECHAT_PACKAGE && draft != null) {
+                                        WeChatScope(draft.channelsOnly, !saving,
+                                            Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                                            weChatChannelsOnly = it
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -360,7 +380,7 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
                                     if (route) {
                                         Text("换个应用", color = OpalColors.Muted, fontSize = 13.sp)
                                     } else {
-                                        Text(app.label, color = OpalColors.Text,
+                                        Text(app.protectionLabel, color = OpalColors.Text,
                                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         if (app.prelude.mode == PreludeMode.MESSAGE) {
                                             Text("先看留言", color = OpalColors.Muted, fontSize = 13.sp)
@@ -368,11 +388,11 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
                                     }
                                 }
                                 TextButton(onClick = { edit(app.packageName) },
-                                    modifier = Modifier.semantics { contentDescription = app.label + "打开前" }) {
+                                    modifier = Modifier.semantics { contentDescription = app.protectionLabel + "打开前" }) {
                                     Text("打开前", color = OpalColors.Ice)
                                 }
                                 IconButton(onClick = { toggle(app.packageName) }) {
-                                    Icon(Icons.Outlined.Close, "移除" + app.label, tint = OpalColors.Muted)
+                                    Icon(Icons.Outlined.Close, "移除" + app.protectionLabel, tint = OpalColors.Muted)
                                 }
                             }
                         }
@@ -391,7 +411,7 @@ fun AddAppsScreen(onDone: () -> Unit, editPackage: String? = null) {
             onDismissRequest = { removeTarget = null },
             title = { Text("解除管理？", color = OpalColors.Text) },
             text = {
-                Text("解除 ${target.label} 的保护，保留历史记录。",
+                Text("解除 ${target.protectionLabel} 的保护，保留历史记录。",
                     color = OpalColors.Muted)
             },
             confirmButton = {
@@ -491,13 +511,13 @@ private fun PendingChips(
                             .padding(start = 14.dp, end = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(app.label, color = OpalColors.Ice, fontSize = 13.sp,
+                        Text(app.protectionLabel, color = OpalColors.Ice, fontSize = 13.sp,
                             modifier = Modifier.widthIn(max = 130.dp), maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { onRemove(app.packageName) },
                         modifier = Modifier.size(OpalDimens.TouchMin)) {
-                        Icon(Icons.Outlined.Close, "取消选择" + app.label,
+                        Icon(Icons.Outlined.Close, "取消选择" + app.protectionLabel,
                             tint = OpalColors.Ice, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -545,8 +565,13 @@ private fun AppRow(app: InstalledApp, draft: ManagedApp?, onEdit: () -> Unit, on
     ) {
         AppIcon(app.packageName, app.label, 35.dp, app.label.hashCode())
         Spacer(Modifier.width(12.dp))
-        Text(app.label, modifier = Modifier.weight(1f), color = OpalColors.Text, fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(app.label, color = OpalColors.Text, fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!selected && app.packageName == WECHAT_PACKAGE) {
+                Text("可单独保护视频号", color = OpalColors.IconPurpleFg, fontSize = 13.sp)
+            }
+        }
         if (draft != null) {
             TextButton(onClick = onEdit,
                 modifier = Modifier.semantics { contentDescription = app.label + "打开前" }) {
@@ -595,7 +620,7 @@ private fun categoryOf(app: InstalledApp): String {
 private fun ManagedRow(app: ManagedApp, onEdit: () -> Unit, onRemove: () -> Unit) {
     val redirect = app.prelude.mode == PreludeMode.REDIRECT
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button,
-        onClickLabel = "编辑" + app.label, onClick = onEdit).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        onClickLabel = "编辑" + app.protectionLabel, onClick = onEdit).padding(horizontal = 14.dp, vertical = 8.dp)) {
         if (redirect) RouteRibbon(app)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!redirect) {
@@ -603,7 +628,7 @@ private fun ManagedRow(app: ManagedApp, onEdit: () -> Unit, onRemove: () -> Unit
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                if (!redirect) Text(app.label, color = OpalColors.Text, fontSize = 16.sp,
+                if (!redirect) Text(app.protectionLabel, color = OpalColors.Text, fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     when (app.prelude.mode) {
@@ -618,11 +643,11 @@ private fun ManagedRow(app: ManagedApp, onEdit: () -> Unit, onRemove: () -> Unit
                 )
             }
             TextButton(onClick = onEdit,
-                modifier = Modifier.semantics { contentDescription = "编辑" + app.label }) {
+                modifier = Modifier.semantics { contentDescription = "编辑" + app.protectionLabel }) {
                 Text("编辑", color = OpalColors.Ice, fontSize = 14.sp)
             }
             TextButton(onClick = onRemove,
-                modifier = Modifier.semantics { contentDescription = "解除" + app.label }) {
+                modifier = Modifier.semantics { contentDescription = "解除" + app.protectionLabel }) {
                 Text("解除", color = OpalColors.Muted, fontSize = 14.sp)
             }
         }

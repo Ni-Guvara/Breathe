@@ -215,7 +215,7 @@ fun PermissionsScreen(
                 AccessWalkthrough(guide, serviceName, direct, resumed && !help)
             }
             Spacer(Modifier.height(14.dp))
-            Text("通过无障碍服务识别当前应用，按你的规则显示暂停页。不采集输入或聊天内容，可随时关闭。",
+            Text("通过无障碍服务识别已选应用和视频号页面，按规则暂停。不采集输入或聊天内容，可随时关闭。",
                 style = MaterialTheme.typography.bodyMedium, color = OpalColors.Muted)
             Spacer(Modifier.height(18.dp))
             OpalPrimaryButton(

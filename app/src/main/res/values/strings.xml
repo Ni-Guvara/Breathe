@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">breathe</string>
     <string name="accessibility_label">breathe 拦截</string>
-    <string name="accessibility_description">在你打开已选择的 App 时先暂停一下，不读取聊天内容。</string>
+    <string name="accessibility_description">在你打开已选应用或进入微信视频号时暂停，不读取聊天内容。</string>
 
     <string name="nav_home">概览</string>
     <string name="nav_rules">拦截</string>

@@ -19,6 +19,7 @@ import app.opal.AppGraph
 import app.opal.core.model.BlockKind
 import app.opal.core.model.Decision
 import app.opal.core.model.OpenAttempt
+import app.opal.core.model.WECHAT_PACKAGE
 import app.opal.core.policy.SessionAccounting
 import app.opal.feature.intervention.InterventionActivity
 import kotlinx.coroutines.CoroutineScope
@@ -30,8 +31,8 @@ import kotlinx.coroutines.launch
  * Foreground detector + decision pipeline.
  *
  * Contract (see PRD §5.1): only WINDOW_STATE_CHANGED / WINDOW_CONTENT_CHANGED are handled;
- * same-package events, internal activity switches and IME windows are dropped; everything else
- * goes through PolicyEngine and ends in Allow, Intervene or Block.
+ * same-package events are dropped except for verified WeChat pages when the user explicitly
+ * chooses Channels. IME windows are ignored. Never inspect text or traverse the view tree.
  *
  * The decision path must stay cheap: it runs on the main thread, and every millisecond here is
  * time the user stares at the target app before the pause appears.
@@ -43,6 +44,8 @@ class OpalAccessibilityService : AccessibilityService() {
 
     private var connectionJob: kotlinx.coroutines.Job? = null
     private val transitions = ForegroundTransitions()
+    private val channels = ChannelsVisit()
+    private var pageTicket = 0L
     private val foregroundPackage: String? get() = transitions.current
     private var pendingRePkg: String? = null
     private var pendingRe: Runnable? = null
@@ -69,6 +72,7 @@ class OpalAccessibilityService : AccessibilityService() {
                     resolveRedirect(false)
                     lastHandoff = null
                     endPreviousSession(endedByHome = false)
+                    resetChannels()
                     transitions.reset()
                     cancelLaunch()
                     visiblePause = null
@@ -135,23 +139,34 @@ class OpalAccessibilityService : AccessibilityService() {
         val handoff = lastHandoff
         if (handoff?.first == pkg && event.eventTime < handoff.second) return
         val watch = redirect
-        if (watch == null && pkg == foregroundPackage) return
+        // The viewer and normal WeChat share a package. Never probe scrolling/content events.
+        val page = if (pkg == WECHAT_PACKAGE && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            channelsMode()) WeChatPage.identify(pkg, event.className?.toString()) else null
+        if (watch == null && page == null && pkg == foregroundPackage) return
         val pause = visiblePause
         if (pause?.pkg == pkg && event.eventTime <= pause.confirmedAt) return
         // Drop duplicate events before crossing into the power and keyguard services.
         if (!canIntervene()) return
-        val focused = topApplicationPackage()
+        val window = focusedApplication()
+        val focused = window?.pkg
         if (watch != null) {
             val confirmed = focused ?: activeTarget(watch)
             when (watch.observe(SystemClock.uptimeMillis(), confirmed, packageName, pkg, event.eventTime)) {
                 RedirectWatch.Action.CONFIRM -> {
                     confirmDestination(watch)
+                    if (page != null && watch.target == WECHAT_PACKAGE) {
+                        onWeChatPage(page, event.windowId, event.eventTime, window)
+                    }
                     return
                 }
                 RedirectWatch.Action.CANCEL -> resolveRedirect(false)
                 RedirectWatch.Action.DROP -> return
                 RedirectWatch.Action.WAIT -> Unit
             }
+        }
+        if (page != null) {
+            onWeChatPage(page, event.windowId, event.eventTime, window)
+            return
         }
         if (pkg == foregroundPackage || (focused != null && focused != pkg)) return
 
@@ -169,6 +184,68 @@ class OpalAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun channelsMode(): Boolean {
+        val app = AppGraph.repository.appFor(WECHAT_PACKAGE)
+        return app != null && app.enabled && app.protectsChannelsOnly
+    }
+
+    /** On some ROMs a window event precedes the focus change. Keep only IDs, never the event. */
+    private fun onWeChatPage(page: WeChatPage, id: Int, at: Long, first: Focus?) {
+        val ticket = ++pageTicket
+        fun verify(focus: Focus?, retries: Int) {
+            if (ticket != pageTicket || instance !== this || !channelsMode() || !canIntervene()) return
+            if (focus?.pkg != WECHAT_PACKAGE || (id >= 0 && id != focus.id)) {
+                if (retries > 0) handler.postDelayed({ verify(focusedApplication(), retries - 1) }, 95L)
+                return
+            }
+            val change = channels.observe(page, focus.id, at)
+            if (change == ChannelsVisit.Change.LEAVE) {
+                if (foregroundPackage == WECHAT_PACKAGE) endPreviousSession(endedByHome = false)
+                clearChannelsTimers()
+            } else if (change == ChannelsVisit.Change.ENTER) {
+                // A restarted service may have a persisted allowance from an earlier visit.
+                clearChannelsTimers()
+            }
+            if (foregroundPackage != WECHAT_PACKAGE) {
+                onSwitch(WECHAT_PACKAGE, "WeChat page", focused = WECHAT_PACKAGE)
+            } else if (change == ChannelsVisit.Change.ENTER) {
+                onForegroundChanged(WECHAT_PACKAGE)
+            }
+        }
+        verify(first, 3)
+    }
+
+    private fun clearChannelsTimers() {
+        if (pendingRePkg == WECHAT_PACKAGE) cancelReIntervention()
+        if (pendingLaunchPackage == WECHAT_PACKAGE) cancelLaunch()
+        if (visiblePause?.pkg == WECHAT_PACKAGE) visiblePause = null
+        if (AppGraph.repository.reInterventionDeadline(WECHAT_PACKAGE) != null) {
+            ReInterventionScheduler.cancel(this, WECHAT_PACKAGE)
+        }
+        AppGraph.repository.endChannelsVisit()
+    }
+
+    private fun resetChannels() {
+        pageTicket++
+        if (!channels.active) return
+        channels.reset(SystemClock.uptimeMillis())
+        clearChannelsTimers()
+    }
+
+    /** Require the actual viewer window again for expiry, retry and quiet-period wakeups. */
+    private fun inScope(pkg: String): Boolean {
+        if (pkg != WECHAT_PACKAGE) return true
+        val app = AppGraph.repository.appFor(pkg) ?: return false
+        if (!app.enabled || !app.protectsChannelsOnly) return app.enabled
+        if (!channels.active) return false
+        val focus = focusedApplication() ?: return false
+        return channels.owns(focus.pkg, focus.id)
+    }
+
+    internal fun hasChannelsRequest(id: String?): Boolean =
+        id != null && channels.active && channelsMode() &&
+            (id == pendingLaunchId || id == visiblePause?.id)
+
     /** A single foreground transition path; system/IME windows never end a usage session. */
     private fun onSwitch(
         pkg: String, source: String, focused: String? = null, content: Boolean = false,
@@ -176,6 +253,9 @@ class OpalAccessibilityService : AccessibilityService() {
     ) {
         val previous = foregroundPackage
         if (!transitions.accept(pkg, focused, content, ignoredPackages, canIntervene())) return
+        val coveringChannels = pkg == packageName &&
+            (pendingLaunchPackage == WECHAT_PACKAGE || visiblePause?.pkg == WECHAT_PACKAGE)
+        if (pkg != WECHAT_PACKAGE && !coveringChannels) resetChannels()
         if (pkg != packageName && pkg != pendingLaunchPackage) cancelLaunch()
         if (pkg in launchers || (pkg != packageName && AppGraph.repository.appFor(pkg)?.enabled == true)) {
             resolveRedirect(false)
@@ -213,11 +293,16 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     /** Only a focused application window can establish foreground ownership. */
-    private fun topApplicationPackage(): String? = runCatching {
-        windows?.firstOrNull {
+    private data class Focus(val pkg: String, val id: Int)
+    private fun focusedApplication(): Focus? = runCatching {
+        val window = windows?.firstOrNull {
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
-        }?.root?.packageName?.toString()
+        } ?: return@runCatching null
+        val pkg = window.root?.packageName?.toString() ?: return@runCatching null
+        Focus(pkg, window.id)
     }.getOrNull()
+
+    private fun topApplicationPackage(): String? = focusedApplication()?.pkg
 
     fun currentForegroundPackage(): String? =
         if (canIntervene()) topApplicationPackage() else null
@@ -253,7 +338,7 @@ class OpalAccessibilityService : AccessibilityService() {
 
     fun fireReIntervention(pkg: String) {
         if (AppGraph.repository.appFor(pkg)?.enabled != true ||
-            currentForegroundPackage() != pkg) return
+            currentForegroundPackage() != pkg || !inScope(pkg)) return
         val deadline = AppGraph.repository.reInterventionDeadline(pkg) ?: return
         if (System.currentTimeMillis() < deadline) return
         if (pendingLaunchPackage == pkg || respectQuietPeriod(pkg)) return
@@ -293,7 +378,7 @@ class OpalAccessibilityService : AccessibilityService() {
     private fun onForegroundChanged(pkg: String) {
         val repo = AppGraph.repository
         val managed = repo.appFor(pkg)
-        if (managed == null || !managed.enabled) {
+        if (managed == null || !managed.enabled || !inScope(pkg)) {
             // not managed: nothing to do, but keep the session clock clean
             AppGraph.sessions.cancel()
             return
@@ -317,7 +402,9 @@ class OpalAccessibilityService : AccessibilityService() {
             return
         }
 
-        val decision = AppGraph.engine.evaluate(pkg, repo.snapshot(pkg, now))
+        val snapshot = repo.snapshot(pkg, now)
+        val decision = AppGraph.engine.evaluate(pkg,
+            if (managed.protectsChannelsOnly) snapshot.copy(inChannels = true) else snapshot)
         when (decision) {
             is Decision.Allow -> {
                 Log.d(TAG, "Allowing $pkg (${decision.reason})")
@@ -426,6 +513,7 @@ class OpalAccessibilityService : AccessibilityService() {
             putExtra(InterventionActivity.EXTRA_REQUEST_ID, requestId)
             putExtra(InterventionActivity.EXTRA_REQUESTED_AT, SystemClock.uptimeMillis())
             putExtra(InterventionActivity.EXTRA_PACKAGE, pkg)
+            if (pkg == WECHAT_PACKAGE && channelsMode()) putExtra(InterventionActivity.EXTRA_CHANNELS, true)
             putExtra(InterventionActivity.EXTRA_KIND, kind.name)
             putExtra(InterventionActivity.EXTRA_DURATION_MS, durationMs)
         }
@@ -433,7 +521,7 @@ class OpalAccessibilityService : AccessibilityService() {
     }
 
     private fun startPause(pkg: String, requestId: String, intent: Intent) {
-        if (pendingLaunchId == requestId || respectQuietPeriod(pkg)) return
+        if (pendingLaunchId == requestId || !inScope(pkg) || respectQuietPeriod(pkg)) return
         cancelLaunch()
         pendingLaunchId = requestId
         pendingLaunchPackage = pkg
@@ -449,7 +537,7 @@ class OpalAccessibilityService : AccessibilityService() {
             override fun run() {
                 if (pendingLaunchId != requestId || respectQuietPeriod(pkg)) return
                 // Never let a stale request steal focus from a different app or a locked screen.
-                if (!canIntervene() || currentForegroundPackage() != pkg || tries >= 2) {
+                if (!canIntervene() || currentForegroundPackage() != pkg || !inScope(pkg) || tries >= 2) {
                     Log.w(TAG, "Intervention unconfirmed for $pkg; cancelling request=$requestId")
                     cancelLaunch()
                     return
@@ -485,6 +573,7 @@ class OpalAccessibilityService : AccessibilityService() {
         connectionJob?.cancel()
         handler.removeCallbacksAndMessages(null)
         endPreviousSession(endedByHome = false)
+        resetChannels()
         transitions.reset()
         visiblePause = null
         Log.w(TAG, "accessibility unbound")
@@ -497,6 +586,7 @@ class OpalAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         resolveRedirect(false)
+        resetChannels()
         if (screenReceiverRegistered) unregisterReceiver(screenReceiver)
         endPreviousSession(endedByHome = false)
         instance = null

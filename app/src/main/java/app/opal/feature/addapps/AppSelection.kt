@@ -5,6 +5,7 @@ import app.opal.core.model.FrictionMode
 import app.opal.core.model.ManagedApp
 import app.opal.core.model.Prelude
 import app.opal.core.model.PreludeMode
+import app.opal.core.model.WECHAT_PACKAGE
 import app.opal.core.model.canRedirect
 
 internal fun matchesApp(query: String, label: String, packageName: String): Boolean {
@@ -13,6 +14,11 @@ internal fun matchesApp(query: String, label: String, packageName: String): Bool
     return label.contains(trimmedQuery, ignoreCase = true) ||
         packageName.contains(trimmedQuery, ignoreCase = true)
 }
+
+// A source can be a feature. Destination searches still return ordinary launchable apps.
+internal fun matchesProtection(query: String, label: String, packageName: String): Boolean =
+    matchesApp(query, label, packageName) ||
+        (packageName == WECHAT_PACKAGE && "微信视频号".contains(query.trim()))
 
 internal fun toggleSelection(selected: List<String>, pkg: String): List<String> {
     return if (pkg in selected) {
@@ -39,9 +45,13 @@ internal fun pendingApps(
     installed: Map<String, InstalledApp>,
     managed: Set<String>,
     drafts: Map<String, Prelude>,
-    mode: FrictionMode
+    mode: FrictionMode,
+    weChatChannelsOnly: Boolean = true
 ): List<ManagedApp> = pendingPackages(selected, installed.keys, managed).map { pkg ->
-    ManagedApp(pkg, installed.getValue(pkg).label, friction = mode, prelude = drafts[pkg] ?: Prelude())
+    ManagedApp(
+        pkg, installed.getValue(pkg).label, friction = mode, prelude = drafts[pkg] ?: Prelude(),
+        channelsOnly = pkg == WECHAT_PACKAGE && weChatChannelsOnly
+    )
 }
 
 internal fun redirectChoices(
